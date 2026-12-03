@@ -1,11 +1,11 @@
 [package]
 name = "muos-main"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
-muos-threads = { path = "../muos-threads" }
-muos-syscall = { path = "../muos-syscall" }
+muos-kernel = { path = "../muos-kernel" }
+muos-abi = { path = "../muos-abi" }
 
 cortex-m = "0.7.7"
 cortex-m-rt = "0.7.5"

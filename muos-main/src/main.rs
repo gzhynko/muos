@@ -5,20 +5,15 @@ use cyw43_min::pio_spi::{PioSpi};
 use embedded_hal::digital::PinState;
 use {defmt_rtt as _, panic_probe as _};
 
-use rp235x_hal::{self as hal, pio::{PIOExt, PIOBuilder, StateMachine, ShiftDirection}, dma::DMAExt, gpio::{Pin, AnyPin, FunctionSio, PullType, SioOutput}, pac, Clock};
+use rp235x_hal::{self as hal, pio::{PIOExt}, dma::DMAExt, Clock};
 
-use embedded_hal::delay::DelayNs;
-use embedded_hal::digital::OutputPin;
-
-use embedded_hal::spi::SpiBus;
 use rp235x_hal::dma::{SingleChannel};
-use muos_syscall::sleep_ms;
+use muos_abi::sleep_ms;
 
-use muos_threads::scheduler::{spawn_thread, yield_now};
-use muos_threads::thread::ThreadFn;
+use muos_kernel::thread::ThreadFn;
 
 /// Tell the Boot ROM about our application
-#[link_section = ".start_block"]
+#[unsafe(link_section = ".start_block")]
 #[used]
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 
@@ -68,15 +63,8 @@ fn main() -> ! {
   let pio_spi = PioSpi::new(&mut pio, sm0, clock_pin, data_pin, dma.ch0, cs_pin_func);
   //let mut cyw43_driver = cyw43_min::new(on_pin_func, pio_spi, timer.clone());
 
-  muos_threads::init(clocks.system_clock.freq().to_Hz(), &mut core);
+  muos_kernel::boot(clocks.system_clock.freq().to_Hz(), &mut core, thread1 as ThreadFn);
 
-  //defmt::trace!("before spawn thread 1");
-  spawn_thread(thread1 as ThreadFn);
-  //defmt::trace!("after spawn thread 1");
-  //spawn_thread(thread2 as ThreadFn);
-  //defmt::trace!("after spawn thread 2");
-
-  muos_threads::boot();
   defmt::error!("ERROR: still in main after do_setup!");
 
   loop {
@@ -93,7 +81,7 @@ fn thread2() {
   defmt::debug!("hello from thread 2");
   //yield_now();
   defmt::debug!("AFTER from thread 2");
-  spawn_thread(thread3 as ThreadFn);
+  muos_abi::spawn_thread(thread3 as fn() -> ());
 }
 
 fn thread3() {
@@ -101,10 +89,13 @@ fn thread3() {
   //yield_now();
   defmt::debug!("thread 3: inft loop");
 
+  sleep_ms(1000);
+  defmt::debug!("thread 3: after 1000ms sleep");
+
   let mut a = 0;
-  for _ in 0..1_000 {
-    a += 1;
-    sleep_ms(1);
+  for _ in 0..1_00 {
+    a += 10;
+    sleep_ms(10);
   }
 
   defmt::debug!("thread 3: {}", a);

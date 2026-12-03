@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "muos-main", "muos-syscall",
-    "muos-threads"
+    "muos-main", "muos-abi",
+    "muos-kernel"
 ]
 default-members = ["muos-main"]
 

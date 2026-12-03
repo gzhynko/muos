@@ -1,4 +1,20 @@
-#![no_std]
+use crate::scheduler::MAX_THREADS;
+
+pub(crate) const STACK_SIZE: u32 = 1024; // bytes
+
+#[repr(align(8))]
+pub(crate) struct ThreadStack {
+    pub(crate) stack: [u8; STACK_SIZE as usize],
+}
+
+// Statically allocate the task stacks.
+#[unsafe(link_section = ".uninit.stacks")]
+pub(crate) static mut THREAD_STACKS: [ThreadStack; MAX_THREADS] = [
+    ThreadStack { stack: [0; STACK_SIZE as usize] },
+    ThreadStack { stack: [0; STACK_SIZE as usize] },
+    ThreadStack { stack: [0; STACK_SIZE as usize] },
+    ThreadStack { stack: [0; STACK_SIZE as usize] },
+];
 
 pub type ThreadFn = fn() -> ();
 
@@ -49,31 +65,7 @@ impl Thread {
 
         assert!(frame_start % 8 == 0 && regs_start % 8 == 0);
 
-        unsafe {
-            // clear callee-saved regs
-            let mut ptr = regs_start as *mut u32;
-            for _ in 0..8 {
-                ptr.write(0);
-                ptr = ptr.add(1);
-            }
-
-            // write initial exception frame
-            let frame_ptr = frame_start as *mut u32;
-            let frame = [
-                fn_addr,            // R0: argument (thread entry fn)
-                0,                  // R1
-                0,                  // R2
-                0,                  // R3
-                0,                  // R12
-                0xFFFFFFFD,         // LR (return to thread mode using PSP)
-                (thread_trampoline as u32) | 1,  // PC (thread entry point)
-                0x01000000,         // xPSR (Thumb mode)
-            ];
-
-            for (i, &w) in frame.iter().enumerate() {
-                frame_ptr.add(i).write(w);
-            }
-        }
+        crate::arch::switch::build_thread(regs_start, frame_start, fn_addr);
 
         Thread {
             context: ThreadContext { stack_addr: regs_start },
@@ -103,18 +95,4 @@ impl Thread {
             0x3
         }
     }
-}
-
-#[no_mangle]
-pub extern "C" fn thread_trampoline(f: ThreadFn) {
-    //defmt::trace!("thread trampoline start");
-
-
-    // call the user function
-    f();
-
-    // if it ever returns, trap into exit
-    muos_syscall::exit_thread();
-
-    defmt::trace!("thread trampoline end");
 }
