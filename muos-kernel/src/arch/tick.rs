@@ -1,15 +1,25 @@
+use cortex_m::peripheral::MPU;
 use cortex_m_rt::exception;
 use crate::scheduler::with_scheduler;
 use crate::SYSTICK_FREQ_MS;
 
-pub(crate) fn init_systick(clock_freq: u32, core_periph: &mut cortex_m::peripheral::Peripherals) {
-    let mut syst = &mut core_periph.SYST;
+const SYST_CSR_ENABLE: u32 = 1 << 0;
+const SYST_CSR_TICKINT: u32 = 1 << 1;
+
+pub(crate) fn setup_systick(clock_freq: u32, mut syst: cortex_m::peripheral::SYST) {
     syst.set_clock_source(cortex_m::peripheral::syst::SystClkSource::Core);
     syst.set_reload((clock_freq * SYSTICK_FREQ_MS / 1000) - 1);
+}
 
-    syst.clear_current();
-    syst.enable_interrupt();
-    syst.enable_counter();
+pub(crate) fn kickstart_systick() {
+    // SAFETY: kernel boot consumed the SYST instance; code runs in a handler
+    unsafe {
+        let syst = &*cortex_m::peripheral::SYST::PTR;
+        // clear current counter value and COUNTFLAG
+        syst.cvr.write(0);
+        // enable counter, enable interrupt
+        syst.csr.modify(|r| r | SYST_CSR_ENABLE | SYST_CSR_TICKINT);
+    }
 }
 
 #[exception]

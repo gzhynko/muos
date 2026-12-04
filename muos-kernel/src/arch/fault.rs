@@ -3,7 +3,8 @@ use cortex_m_rt::{exception, ExceptionFrame};
 
 #[exception]
 unsafe fn HardFault(ef: &ExceptionFrame) -> ! {
-    let scb = &*SCB::ptr();
+    // SAFETY: kernel boot consumed the SCB instance
+    let scb = unsafe{ &*SCB::PTR };
 
     let hfsr = scb.hfsr.read();
     let cfsr = scb.cfsr.read();       // low byte = MemManage, next = BusFault, next = UsageFault
@@ -31,8 +32,23 @@ unsafe fn HardFault(ef: &ExceptionFrame) -> ! {
 }
 
 #[exception]
-unsafe fn MemoryManagement() -> ! {
-    let scb = &*SCB::PTR;
+fn UsageFault() -> ! {
+    loop {
+
+    }
+}
+
+#[exception]
+fn BusFault() -> ! {
+    loop {
+
+    }
+}
+
+#[exception]
+fn MemoryManagement() -> ! {
+    // SAFETY: kernel boot consumed the SCB instance
+    let scb = unsafe{ &*SCB::PTR };
 
     // The CFSR (Configurable Fault Status Register) lives at offset 0xC;
     // its low byte is the MemManage Status Bits.

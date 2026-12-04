@@ -1,23 +1,26 @@
-use cortex_m::peripheral::{MPU, SCB};
 use cortex_m::asm;
 
-/// From your MEMORY block:
 const FLASH_BASE: usize = 0x1000_0000;
 const FLASH_SIZE: usize = 2 * 1024 * 1024;  // 2048 KiB
 
 const SRAM_BASE:  usize = 0x2000_0000;
 const SRAM_SIZE:  usize = 512 * 1024;       //  512 KiB
 
-/// AP & XN are for RBAR, not RLAR
 const RBAR_AP_PRIV_RO_USER_RO: u32 = 0b11 << 1;   // Flash
 const RBAR_AP_PRIV_RW_USER_NO: u32 = 0b00 << 1;   // SRAM (temp)
 const RBAR_AP_PRIV_RW_USER_RW: u32 = 0b01 << 1;   // Stacks
 const RBAR_XN:                  u32 = 1 << 0;     // eXecute‑Never
 
-/// AttrIndx0 still lives in RLAR
 const RLAR_ATTRIDX0:            u32 = 0 << 1;
 const RLAR_ATTRIDX1:            u32 = 1 << 1;     // For device memory
 const RLAR_ENABLE:              u32 = 1 << 0;
+
+unsafe extern "C" {
+    pub(crate) static _stack_start: u32;
+}
+pub(crate) const KERNEL_STACK_SIZE: u32 = 4096; // 4KB
+
+const STKOFHFNMIGN_MASK: u32 = 1 << 10;
 
 /// Calculate the minimum required alignment for a region of given size
 fn calculate_alignment(size: usize) -> usize {
@@ -30,8 +33,8 @@ fn calculate_alignment(size: usize) -> usize {
     alignment
 }
 
-unsafe fn program_region(region: u8, base: usize, size: usize, rbar_ap: u32, xn: bool, attr_idx: u32) {
-    let mpu = &*MPU::PTR;
+unsafe fn mpu_program_region(region: u8, base: usize, size: usize, rbar_ap: u32, xn: bool, attr_idx: u32) {
+    let mpu = &*cortex_m::peripheral::MPU::PTR;
 
     // Calculate proper alignment
     let alignment = calculate_alignment(size);
@@ -61,9 +64,10 @@ unsafe fn program_region(region: u8, base: usize, size: usize, rbar_ap: u32, xn:
 }
 
 /// Static MPU init – no per‐thread slicing yet.
-pub unsafe fn mpu_init_static() {
-    let mpu = &*MPU::PTR;
-    let scb = &*SCB::PTR;
+pub(crate) unsafe fn mpu_init_static() {
+    // SAFETY: kernel boot consumed the MPU and SCB instances
+    let mpu = unsafe { &*cortex_m::peripheral::MPU::PTR };
+    let scb = unsafe { &*cortex_m::peripheral::SCB::PTR };
 
     // 1) Turn MPU off while we program
     mpu.ctrl.write(0);
@@ -79,7 +83,7 @@ pub unsafe fn mpu_init_static() {
     mpu.mair[1].write(0x04);
 
     // 3) Region 0 → FLASH (exec OK, RO for all)
-    program_region(
+    mpu_program_region(
         0,
         FLASH_BASE,
         FLASH_SIZE,
@@ -89,7 +93,7 @@ pub unsafe fn mpu_init_static() {
     );
 
     // 4) Region 1 → SRAM (noexec, PrivRW/UserNA)
-    program_region(
+    mpu_program_region(
         1,
         SRAM_BASE,
         SRAM_SIZE,
@@ -102,7 +106,7 @@ pub unsafe fn mpu_init_static() {
     const SIO_BASE: usize = 0xD000_0000;
     const SIO_SIZE: usize = 0x4000;        // 16 KiB covers the whole block
 
-    program_region(
+    mpu_program_region(
         3,
         SIO_BASE,
         SIO_SIZE,
@@ -123,9 +127,9 @@ pub unsafe fn mpu_init_static() {
     asm::isb();
 }
 
-pub unsafe fn mpu_program_thread(stack_addr: usize, stack_size: usize) {
+unsafe fn mpu_program_thread(stack_addr: usize, stack_size: usize) {
     // Reprogram region 2 for thread stack
-    program_region(
+    mpu_program_region(
         2,
         stack_addr,
         stack_size,
@@ -137,4 +141,22 @@ pub unsafe fn mpu_program_thread(stack_addr: usize, stack_size: usize) {
     // Memory barriers after changing MPU configuration
     asm::dsb();
     asm::isb();
+}
+
+pub(crate) fn setup_msplim(scb: &cortex_m::peripheral::SCB) {
+    // set MSPLIM to the kernel stack limit
+    unsafe {
+        let stack_limit = (&_stack_start as *const u32) as u32 - KERNEL_STACK_SIZE;
+        cortex_m::register::msplim::write(stack_limit);
+
+        // let fault handlers ignore the limit by setting the STKOFHFNMIGN bit
+        scb.ccr.modify(|r| {
+            r | STKOFHFNMIGN_MASK
+        });
+    }
+}
+
+pub(crate) unsafe fn protect_for_thread(stack_addr: usize, stack_size: usize) {
+    cortex_m::register::psplim::write(stack_addr as u32); // set PSPLIM to the incoming thread's stack base
+    mpu_program_thread(stack_addr, stack_size);
 }

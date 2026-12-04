@@ -1,27 +1,30 @@
 use core::arch::naked_asm;
-use crate::arch::mpu::mpu_program_thread;
 use crate::thread::{ThreadContext, ThreadFn};
 
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn do_setup(
-    psp:       u32,  // → r0
-    control:   u32,  // → r1
-    exc_return: u32, // → r2
+pub extern "C" fn do_setup(
+    psp:       u32, // r0
+    control:   u32, // r1
+    exc_return: u32, // r2
+    kernel_stack_start: u32, // r3
 ) -> ! {
     naked_asm!(
-    // 1) set up our process‑stack pointer
-    "msr   PSP,  r0",
+    // set up our process‑stack pointer
+    "msr PSP, r0",
 
-    // 2) switch CONTROL (privilege/stack)
-    "msr   CONTROL, r1",
+    // switch CONTROL (privilege/stack)
+    "msr CONTROL, r1",
     "isb",
 
-    // 3) prepare EXC_RETURN in LR
-    "mov   lr,   r2",
+    // prepare EXC_RETURN in LR
+    "mov lr, r2",
 
-    // 4) exception‑return into the new thread
-    "bx    lr",
+    // reset MSP to kernel stack start so handlers get the full 4kb
+    "msr MSP, r3",
+
+    // exception‑return into the new thread
+    "bx lr",
     )
 }
 
@@ -55,16 +58,10 @@ pub(crate) fn build_thread(regs_start: u32, frame_start: u32, fn_addr: u32,) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn thread_trampoline(f: ThreadFn) {
-    //defmt::trace!("thread trampoline start");
-
-
     // call the user function
     f();
-
     // if it ever returns, trap into exit
-    muos_abi::exit_thread();
-
-    defmt::trace!("thread trampoline end");
+    muos_abi::syscall::exit_thread();
 }
 
 pub unsafe extern "C" fn handle_pend_sv(
@@ -73,7 +70,9 @@ pub unsafe extern "C" fn handle_pend_sv(
     defmt::trace!("handle_pend_sv");
 
     let (new_sp, new_stack_base, new_stack_size) = crate::scheduler::switch(prev_sp);
-    mpu_program_thread(new_stack_base, new_stack_size);
+
+    // mem protection
+    crate::arch::memory::protect_for_thread(new_stack_base, new_stack_size);
 
     new_sp
 }

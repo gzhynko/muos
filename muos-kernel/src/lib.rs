@@ -1,31 +1,43 @@
 #![no_std]
 
-pub mod thread;
+pub(crate) mod arch;
 pub mod scheduler;
 mod syscall;
-pub(crate) mod arch;
+pub mod thread;
 
-use cortex_m::peripheral::scb::SystemHandler;
-use crate::arch::mpu::{mpu_init_static, mpu_program_thread};
-use crate::arch::tick::init_systick;
 use crate::thread::ThreadFn;
+use cortex_m::peripheral::scb::SystemHandler;
 
 pub(crate) const SYSTICK_FREQ_MS: u32 = 10; // 10 ms ticks
 
-pub fn boot(clock_freq: u32, core_periph: &mut cortex_m::peripheral::Peripherals, first_thread: ThreadFn) {
+
+pub fn boot(
+    first_thread: ThreadFn,
+    clock_freq: u32,
+    mut scb: cortex_m::peripheral::SCB,
+    syst: cortex_m::peripheral::SYST,
+    mpu: cortex_m::peripheral::MPU,
+) -> ! {
+    cortex_m::interrupt::disable();
+
+    // set up MSPLIM to the kernel stack limit
+    crate::arch::memory::setup_msplim(&scb);
+
+    // max possible priority bit (== lowest priority) for both SysTick and PendSV to allow higher prio interrupts to preempt/finish first
     unsafe {
-        core_periph.SCB.set_priority(SystemHandler::PendSV, 0xFF);
+        scb.set_priority(SystemHandler::PendSV, 0xFF);
+        scb.set_priority(SystemHandler::SysTick, 0xFF);
     }
 
-    init_systick(clock_freq, core_periph);
+    crate::arch::tick::setup_systick(clock_freq, syst);
     scheduler::init_scheduler(first_thread);
 
     unsafe {
-        mpu_init_static();
+        crate::arch::memory::mpu_init_static();
 
         cortex_m::interrupt::enable();
-        muos_abi::scheduler_boot();
     }
+
+    muos_abi::syscall::scheduler_boot();
+    unreachable!("kernel still in boot after scheduler_boot");
 }
-
-
