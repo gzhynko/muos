@@ -32,6 +32,8 @@ pub fn boot(
     crate::arch::tick::setup_systick(clock_freq, syst);
     scheduler::init_scheduler(first_thread);
 
+    arch::fault::enable_faults();
+
     unsafe {
         crate::arch::memory::mpu_init_static();
 

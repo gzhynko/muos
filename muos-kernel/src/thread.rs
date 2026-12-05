@@ -24,11 +24,17 @@ pub enum BlockReason {
 }
 
 #[derive(Copy, Clone, PartialEq)]
+pub enum ExitReason {
+    Syscall,
+    Fault(crate::arch::fault::FaultSummary),
+}
+
+#[derive(Copy, Clone, PartialEq)]
 pub enum ThreadState {
     Ready,
     Running,
     Blocked(BlockReason),
-    Exited,
+    Exited(ExitReason),
 }
 
 #[derive(Copy, Clone)]

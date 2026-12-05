@@ -49,7 +49,7 @@ fn main() -> ! {
   let pio_spi = PioSpi::new(&mut pio, sm0, clock_pin, data_pin, dma.ch0, cs_pin_func);
   //let mut cyw43_driver = cyw43_min::new(on_pin_func, pio_spi, timer.clone());
 
-  muos_kernel::boot(clocks.system_clock.freq().to_Hz(), &mut core, thread1 as ThreadFn);
+  muos_kernel::boot(thread1 as ThreadFn, clocks.system_clock.freq().to_Hz(), core.SCB, core.SYST, core.MPU);
 
   defmt::error!("ERROR: still in main after do_setup!");
 

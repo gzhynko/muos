@@ -1,6 +1,6 @@
 use muos_abi::numbers::{EXIT_THREAD, SCHEDULER_BOOT, SLEEP_MS, SPAWN_THREAD, YIELD_NOW};
 use crate::{scheduler};
-use crate::thread::ThreadFn;
+use crate::thread::{ExitReason, ThreadFn};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn syscall_dispatcher(
@@ -57,6 +57,6 @@ unsafe extern "C" fn spawn_thread_handler(fn_ptr: usize, _: usize, _: usize) {
 
 extern "C" fn exit_handler(_: usize, _: usize, _: usize) {
     defmt::trace!("exit handler");
-    scheduler::with_scheduler(|sched| sched.syscall_exit_thread());
+    scheduler::with_scheduler(|sched| sched.exit_current_thread(ExitReason::Syscall));
     cortex_m::peripheral::SCB::set_pendsv();
 }

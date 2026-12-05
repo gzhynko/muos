@@ -20,6 +20,8 @@ unsafe extern "C" {
 }
 pub(crate) const KERNEL_STACK_SIZE: u32 = 4096; // 4KB
 
+const PSPLIM_BUFFER: u32 = 96;
+
 const STKOFHFNMIGN_MASK: u32 = 1 << 10;
 
 /// Calculate the minimum required alignment for a region of given size
@@ -115,10 +117,7 @@ pub(crate) unsafe fn mpu_init_static() {
         RLAR_ATTRIDX1           // Use device memory attributes
     );
 
-    // 6) Enable MemManage faults
-    scb.shcsr.modify(|r| r | (1 << 16)); // MEMFAULTENA
-
-    // 7) Turn MPU back on with background region disabled for privileged access
+    // turn MPU back on with background region disabled for privileged access
     // PRIVDEFENA=1 (privileged default memory map), ENABLE=1
     mpu.ctrl.write((1 << 2) | (1 << 0));
 
@@ -157,6 +156,6 @@ pub(crate) fn setup_msplim(scb: &cortex_m::peripheral::SCB) {
 }
 
 pub(crate) unsafe fn protect_for_thread(stack_addr: usize, stack_size: usize) {
-    cortex_m::register::psplim::write(stack_addr as u32); // set PSPLIM to the incoming thread's stack base
+    cortex_m::register::psplim::write(stack_addr as u32 + PSPLIM_BUFFER); // set PSPLIM to the incoming thread's stack base, with a buffer for PendSV's register save
     mpu_program_thread(stack_addr, stack_size);
 }
