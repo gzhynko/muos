@@ -1,3 +1,10 @@
+//! Spawn/exit stress test: two workers compute a known result while being
+//! preempted, exit, and get replaced by new ones in the freed slots, round after
+//! round.
+//!
+//! Run with `cargo test --release --test stress`. Runs for
+//! `muos_main::harness::SOAK_SECS` (set MUOS_SOAK_SECS at build time).
+
 #![no_std]
 #![no_main]
 
@@ -6,6 +13,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use rp235x_hal::{self as hal};
 use muos_main::boot_with_initial_thread;
+use muos_main::harness::{finish, SOAK_SECS};
 
 const WORKERS: usize = 2; // = 4 slots - idle - coordinator
 const SEEDS: [u32; WORKERS] = [0x1234_5678, 0x9ABC_DEF0];
@@ -47,6 +55,8 @@ fn coordinator() {
     defmt::info!("stress: start");
 
     let mut round: u32 = 0;
+    // time asked for in sleeps; close to the time run, since the coordinator sleeps almost always
+    let mut slept_ms: u32 = 0;
 
     loop {
         for result in &RESULTS {
@@ -59,12 +69,14 @@ fn coordinator() {
 
         while RESULTS.iter().any(|r| r.load(Ordering::Acquire) == 0) {
             muos_abi::syscall::sleep_ms(10).expect("failed to sleep");
+            slept_ms += 10;
         }
 
         // workers store their result just before exiting. give them time to exit,
         // because spawning panics when there is no free slot.
         // todo: join() instead to avoid the wait
         muos_abi::syscall::sleep_ms(20).expect("failed to sleep");
+        slept_ms += 20;
 
         round = round.wrapping_add(1);
 
@@ -79,12 +91,16 @@ fn coordinator() {
                     got,
                     EXPECTED[id]
                 );
-                return;
+                finish(false);
             }
         }
 
         if round % 100 == 0 {
             defmt::info!("stress: {} rounds ok", round);
+        }
+        if SOAK_SECS != 0 && slept_ms >= SOAK_SECS * 1000 {
+            defmt::info!("stress: PASS, {} rounds in about {} s", round, SOAK_SECS);
+            finish(true);
         }
     }
 }

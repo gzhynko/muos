@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod harness;
+
 use {defmt_rtt as _, panic_probe as _};
 
 use rp235x_hal::{self as hal, clocks::ClocksManager, pac, Clock};
@@ -52,5 +54,6 @@ pub fn boot_with_initial_thread(initial_thread: fn(), initial_thread_privileged:
     core.SCB,
     core.SYST,
     core.MPU,
+    core.FPU,
   );
 }

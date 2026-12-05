@@ -18,6 +18,28 @@ pub(crate) struct ContextFrame {
     pub exc_return: u32, // LR
 }
 
+/// software-saved FPU register frame pushed/popped by PendSV
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct FpuContextFrame {
+    pub s16: u32,
+    pub s17: u32,
+    pub s18: u32,
+    pub s19: u32,
+    pub s20: u32,
+    pub s21: u32,
+    pub s22: u32,
+    pub s23: u32,
+    pub s24: u32,
+    pub s25: u32,
+    pub s26: u32,
+    pub s27: u32,
+    pub s28: u32,
+    pub s29: u32,
+    pub s30: u32,
+    pub s31: u32,
+}
+
 /// hardware-stacked exception frame pushed on exception entry and popped on exc_return
 #[repr(C)]
 pub(crate) struct ExceptionFrame {
@@ -32,12 +54,15 @@ pub(crate) struct ExceptionFrame {
 }
 
 pub(crate) const CALLEE_REGS_SIZE: u32 = size_of::<ContextFrame>() as u32;
+pub(crate) const FPU_CALLEE_REGS_SIZE: u32 = size_of::<FpuContextFrame>() as u32;
 pub(crate) const EXC_FRAME_SIZE: u32 = size_of::<ExceptionFrame>() as u32;
-pub(crate) const PSPLIM_BUFFER: u32 = CALLEE_REGS_SIZE.next_multiple_of(8);
+
+pub(crate) const PSPLIM_BUFFER: u32 =
+    (CALLEE_REGS_SIZE + FPU_CALLEE_REGS_SIZE).next_multiple_of(8);
 
 // min usable stack size for assertion; assume min of 128 bytes of call frame headroom for the thread's functions
 pub(crate) const MIN_THREAD_USABLE_STACK: u32 =
-    EXC_FRAME_SIZE + CALLEE_REGS_SIZE + 128;
+    EXC_FRAME_SIZE + CALLEE_REGS_SIZE + FPU_CALLEE_REGS_SIZE + 128;
 const _: () = assert!(
     PSPLIM_BUFFER + CALLEE_REGS_SIZE + EXC_FRAME_SIZE + 8 + MIN_THREAD_USABLE_STACK
         <= crate::config::STACK_SIZE
@@ -130,18 +155,29 @@ pub unsafe extern "C" fn handle_pend_sv(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn PendSV() -> ! {
     naked_asm!(
+    // tell rust we have FP registers available (this is assembled without crate's FPU feature)
+    ".fpu fpv5-sp-d16",
+
     // save r4-r11 and LR, then hand the scheduler the resulting SP so it can store it as the old thread's stack_addr
+    // save old thread context onto its PSP
     "mrs    r3, PSP", // r3 = old SP
-    "stmdb  r3!, {{r4-r11, LR}}",
+    "tst      lr, #0x10", // test bit 4 of EXC_RETURN (0 = FPU active)
+    "it       eq",
+    "vstmdbeq r3!, {{s16-s31}}", // conditionally push FpuContextFrame
+    "stmdb  r3!, {{r4-r11, LR}}", // always push ContextFrame at the bottom
+
     "mov    r0, r3",
     "bl     {handler}",
 
     // load the new thread's SP (regs_start), pop its LR and r4–r11, restore PSP
     "mov    r3, r0", // r3 = r0 (next thread's SP)
-    "ldmia  r3!, {{r4-r11, LR}}",
+    "ldmia  r3!, {{r4-r11, LR}}", // always pop ContextFrame first since it restores new thread's LR
+    "tst      lr, #0x10", // test bit 4 of the new thread's LR
+    "it       eq",
+    "vldmiaeq r3!, {{s16-s31}}", // conditionally pop FpuContextFrame
     "msr    PSP, r3",
 
-    // make sure memory is coherent before EXC_RETURN
+    // make sure memory is coherent
     "dsb",
     "isb",
 

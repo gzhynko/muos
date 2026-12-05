@@ -4,6 +4,45 @@ version = "0.1.0"
 edition = "2024"
 default-run = "muos-main"
 
+# The lib and the demo binary are not tests: without this, `cargo test` would
+# try to build them with the standard (std-only) test harness.
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "muos-main"
+path = "src/main.rs"
+test = false
+bench = false
+
+# On-target tests: each file in tests/ boots the kernel on its own and reports
+# through muos_main::harness::finish. Run them all with `cargo test --release`.
+[[test]]
+name = "faults"
+harness = false
+
+[[test]]
+name = "fpregtest"
+harness = false
+
+[[test]]
+name = "privilege"
+harness = false
+
+[[test]]
+name = "regtest"
+harness = false
+
+[[test]]
+name = "stress"
+harness = false
+
+[[test]]
+name = "syscalls"
+harness = false
+
 [dependencies]
 muos-kernel = { path = "../muos-kernel" }
 muos-abi = { path = "../muos-abi" }

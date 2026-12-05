@@ -12,8 +12,13 @@ rustflags = [
 
 #runner = "picotool load -u -v -x -t elf"
 #runner = "./openocd-runner.sh target/thumbv8m.main-none-eabihf/release/muos"
-runner = "probe-rs run --chip RP235x"
+# probe-rs, with a time limit for test binaries
+runner = "scripts/probe-run.sh"
 #runner = 'sudo openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg -c "adapter speed 5000" -c "program blink_wifi.elf verify reset exit"'
+
+[alias]
+# the whole on-target suite; keeps going after a failing test
+suite = "test --release --no-fail-fast"
 
 [env]
 DEFMT_LOG = "debug"

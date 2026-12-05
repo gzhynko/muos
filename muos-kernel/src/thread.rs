@@ -38,7 +38,6 @@ pub struct Thread {
     pub context: ThreadContext,
     pub prio: u32,
     pub privileged: bool,
-    pub fp: bool, // whether thread starts with floating point context enabled
     pub state: ThreadState,
 }
 
@@ -54,7 +53,6 @@ impl Thread {
             context: ThreadContext { stack_addr: regs_start },
             prio: 0,
             privileged,
-            fp: false,
             state: ThreadState::Ready,
         }
     }

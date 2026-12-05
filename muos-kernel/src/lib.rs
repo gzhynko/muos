@@ -16,6 +16,7 @@ pub fn boot(
     mut scb: cortex_m::peripheral::SCB,
     syst: cortex_m::peripheral::SYST,
     mpu: cortex_m::peripheral::MPU,
+    mut fpu: cortex_m::peripheral::FPU,
 ) -> ! {
     cortex_m::interrupt::disable();
 
@@ -27,6 +28,8 @@ pub fn boot(
         scb.set_priority(SystemHandler::PendSV, 0xFF);
         scb.set_priority(SystemHandler::SysTick, 0xFF);
     }
+
+    enable_fpu(&mut scb, &mut fpu);
 
     crate::arch::tick::setup_systick(clock_freq, syst);
     
@@ -43,6 +46,24 @@ pub fn boot(
 
     syscall0_imm(syscall::SYSCALL_KERNEL_SCHEDULER_BOOT);
     unreachable!("kernel still in boot after scheduler_boot");
+}
+
+const FPCCR_ASPEN_MASK: u32 = 1 << 31;
+const FPCCR_LSPEN_MASK: u32 = 1 << 30;
+
+fn enable_fpu(scb: &mut cortex_m::peripheral::SCB, fpu: &mut cortex_m::peripheral::FPU) {
+    // grant full access (0b11) to CP10 and CP11 in CPACR (bits [23:20])
+    scb.enable_fpu();
+
+    // configure FPCCR: enable automatic state preservation (ASPEN) and lazy stacking (LSPEN)
+    // SAFETY: only writes the well-known ASPEN and LSPEN bits
+    unsafe {
+        fpu.fpccr.modify(|r| r | FPCCR_ASPEN_MASK | FPCCR_LSPEN_MASK);
+    }
+
+    // sync pipeline before any FPU instruction runs
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
 }
 
 #[inline(always)]

@@ -1,3 +1,9 @@
+//! Register test: the context switch must preserve r0-r12 for two threads that
+//! never stop checking them.
+//!
+//! Run with `cargo test --release --test regtest`. Runs for
+//! `muos_main::harness::SOAK_SECS` (set MUOS_SOAK_SECS at build time).
+
 #![no_std]
 #![no_main]
 
@@ -5,10 +11,14 @@ use core::arch::naked_asm;
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use rp235x_hal::{self as hal, Clock};
+use rp235x_hal as hal;
 use muos_main::boot_with_initial_thread;
+use muos_main::harness::{finish, SOAK_SECS};
 
-const CHECK_PERIOD_MS: u32 = 1;
+/// One tick: the coordinator cannot wake more often than that anyway.
+const CHECK_PERIOD_MS: u32 = 10;
+/// One "ok" line per second.
+const CHECKS_PER_REPORT: u32 = 100;
 
 const THREADS: usize = 2; // = 4 slots - idle - coordinator
 const NAMES: [char; THREADS] = ['A', 'B'];
@@ -100,8 +110,11 @@ fn coordinator() {
 
   let mut last_passes = [0; THREADS];
   let mut checks: u32 = 0;
+  // time asked for in sleeps; close to the time run, since the coordinator sleeps almost always
+  let mut slept_ms: u32 = 0;
   loop {
     muos_abi::syscall::sleep_ms(CHECK_PERIOD_MS).expect("failed to sleep");
+    slept_ms += CHECK_PERIOD_MS;
 
     let mut ok = true;
     for (id, report) in REPORTS.iter().enumerate() {
@@ -121,10 +134,16 @@ fn coordinator() {
       last_passes[id] = passes;
     }
     if !ok {
-      return;
+      finish(false);
     }
 
     checks += 1;
-    defmt::info!("regtest: ok, {} checks", checks);
+    if checks % CHECKS_PER_REPORT == 0 {
+      defmt::info!("regtest: ok, {} checks", checks);
+    }
+    if SOAK_SECS != 0 && slept_ms >= SOAK_SECS * 1000 {
+      defmt::info!("regtest: PASS, {} checks in about {} s", checks, SOAK_SECS);
+      finish(true);
+    }
   }
 }

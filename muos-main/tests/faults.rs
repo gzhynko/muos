@@ -1,7 +1,7 @@
 //! Thread fault test: one thread at a time does something forbidden, and the
 //! kernel is expected to kill that thread and keep everything else running.
 //!
-//! Run with `cargo run --release --bin faults`.
+//! Run with `cargo test --release --test faults`.
 //!
 //! What a pass means, per scenario:
 //!   1. the victim reached its faulting instruction,
@@ -25,6 +25,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use muos_abi::syscall::{sleep_ms, spawn, spawn_with};
 use muos_main::boot_with_initial_thread;
+use muos_main::harness::finish;
 use rp235x_hal as hal;
 
 /// `Some(n)` runs only scenario `n` (index into `SCENARIOS`); `None` runs all.
@@ -217,12 +218,13 @@ fn coordinator() {
 
     if !run_scenario(index) {
       defmt::error!("faults: FAILED in scenario {} ({=str})", index, scenario.name);
-      return;
+      finish(false);
     }
     defmt::info!("faults:   ok");
   }
 
   defmt::info!("faults: PASS, {} scenario(s); now check each report against its 'expect' line", run);
+  finish(true);
 }
 
 fn run_scenario(index: usize) -> bool {

@@ -1,7 +1,7 @@
 //! Syscall boundary test: the kernel must refuse what a thread is not allowed
 //! to ask for, and pass along what it is.
 //!
-//! Run with `cargo run --release --bin syscalls`.
+//! Run with `cargo test --release --test syscalls`.
 //!
 //! Calls with an immediate other than the user one are made with a raw `svc`,
 //! because the abi only issues `svc #USER_SVC_IMMEDIATE`.
@@ -17,6 +17,7 @@ use muos_abi::syscall::{
   decode_with_result, exit_thread, get_tid, sleep_ms, spawn, spawn_start, spawn_with, syscall0, Error, ThreadStart,
 };
 use muos_main::boot_with_initial_thread;
+use muos_main::harness::{finish, Shown};
 use rp235x_hal as hal;
 
 /// Must match the kernel's KERNEL_SVC_IMMEDIATE and SYSCALL_KERNEL_SCHEDULER_BOOT.
@@ -199,27 +200,6 @@ fn slots_full() -> Outcome {
 
 // ---- the coordinator ----
 
-struct Shown(Result<usize, Error>);
-
-impl defmt::Format for Shown {
-  fn format(&self, f: defmt::Formatter) {
-    match self.0 {
-      Ok(value) => defmt::write!(f, "Ok({=usize:#x})", value),
-      Err(error) => defmt::write!(f, "Err({=str})", error_name(error)),
-    }
-  }
-}
-
-fn error_name(error: Error) -> &'static str {
-  match error {
-    Error::UnknownError => "UnknownError",
-    Error::UnknownSyscall => "UnknownSyscall",
-    Error::InvalidArgs => "InvalidArgs",
-    Error::NoFreeSlots => "NoFreeSlots",
-    Error::NotPermitted => "NotPermitted",
-  }
-}
-
 /// The only thread that logs. It sleeps after every check before logging, so
 /// a thread that a broken check let through has faulted or exited by then.
 fn coordinator() {
@@ -246,4 +226,5 @@ fn coordinator() {
   } else {
     defmt::error!("syscalls: FAILED, {} of {} checks", failed, total);
   }
+  finish(failed == 0);
 }

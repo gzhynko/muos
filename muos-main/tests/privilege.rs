@@ -2,7 +2,7 @@
 //! switch, a thread can give its privilege up but never get it back, and only a
 //! privileged thread can spawn a privileged one.
 //!
-//! Run with `cargo run --release --bin privilege`.
+//! Run with `cargo test --release --test privilege`.
 //!
 //! Threads read their privilege from CONTROL.nPRIV, which `mrs` allows in
 //! unprivileged code too: 0 = privileged, 1 = unprivileged.
@@ -17,6 +17,7 @@ use muos_abi::syscall::{
   decode_with_result, sleep_ms, spawn, spawn_privileged, spawn_with, spawn_with_privileged, yield_now, Error,
 };
 use muos_main::boot_with_initial_thread;
+use muos_main::harness::{finish, Shown};
 use rp235x_hal as hal;
 
 const PRIVILEGED: usize = 0;
@@ -255,28 +256,6 @@ fn drop_then_ask() -> Outcome {
 
 // ---- the coordinator ----
 
-struct Shown(Result<usize, Error>);
-
-impl defmt::Format for Shown {
-  fn format(&self, f: defmt::Formatter) {
-    match self.0 {
-      Ok(UNSET) => defmt::write!(f, "no report (thread faulted or hung)"),
-      Ok(value) => defmt::write!(f, "Ok({=usize:#x})", value),
-      Err(error) => defmt::write!(f, "Err({=str})", error_name(error)),
-    }
-  }
-}
-
-fn error_name(error: Error) -> &'static str {
-  match error {
-    Error::UnknownError => "UnknownError",
-    Error::UnknownSyscall => "UnknownSyscall",
-    Error::InvalidArgs => "InvalidArgs",
-    Error::NoFreeSlots => "NoFreeSlots",
-    Error::NotPermitted => "NotPermitted",
-  }
-}
-
 /// The only thread that logs, and it is privileged, so defmt-rtt's critical
 /// section really masks interrupts. After every check it also confirms that it
 /// is still privileged itself.
@@ -300,7 +279,7 @@ fn coordinator() {
     if npriv() != PRIVILEGED {
       // logging is no longer safe from here, so this is the last line
       defmt::error!("privilege: FAILED: the coordinator lost its privilege during check {}", index);
-      return;
+      finish(false);
     }
   }
 
@@ -309,4 +288,5 @@ fn coordinator() {
   } else {
     defmt::error!("privilege: FAILED, {} of {} checks", failed, total);
   }
+  finish(failed == 0);
 }
