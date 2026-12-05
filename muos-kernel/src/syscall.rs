@@ -1,34 +1,57 @@
+use core::sync::atomic::Ordering;
 use muos_abi::syscall::{Error, ThreadStart};
 use crate::{scheduler};
 use crate::thread::{ExitReason};
+
+pub(crate) const KERNEL_SVC_IMMEDIATE: u8 = 1;
+
+pub(crate) const SYSCALL_KERNEL_SCHEDULER_BOOT: usize = 200;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn syscall_dispatcher(
     lr: usize,
     frame_ptr: usize,
 ) {
-    // SAFETY: frame_ptr points to the valid mutable exception stack frame
-    let [id, a1, a2, a3] = unsafe { *(frame_ptr as *const [usize; 4]) };
+    // SAFETY: called only from SVCall; frame_ptr points to the valid mutable exception stack frame
+    let frame = unsafe { &*(frame_ptr as *const [usize; 8]) };
+    let [id, a1, a2, a3, _r12, _lr, return_pc, _xpsr] = *frame;
 
-    let result = match id {
-        muos_abi::numbers::SCHEDULER_BOOT => boot_handler(),
-        muos_abi::numbers::YIELD_NOW => yield_handler(),
-        muos_abi::numbers::SLEEP_MS => sleep_ms_handler(a1),
-        muos_abi::numbers::SPAWN_THREAD => spawn_thread_handler(a1, a2, a3),
-        muos_abi::numbers::EXIT_THREAD => exit_handler(),
-        muos_abi::numbers::GET_TID => get_tid_handler(),
+    let svc_instr_addr = (return_pc & !1) - 2;
+    let svc_imm: u8 = unsafe { *(svc_instr_addr as *const u8) };
+
+    let result: Result<usize, Error> = match svc_imm {
+        KERNEL_SVC_IMMEDIATE => match id {
+            SYSCALL_KERNEL_SCHEDULER_BOOT => Err(boot_handler(lr)),
+            _ => Err(Error::UnknownSyscall),
+        },
+        muos_abi::syscall::USER_SVC_IMMEDIATE => match id {
+            muos_abi::numbers::YIELD_NOW => yield_handler(),
+            muos_abi::numbers::SLEEP_MS => sleep_ms_handler(a1),
+            muos_abi::numbers::SPAWN_THREAD => spawn_thread_handler(a1, a2, a3),
+            muos_abi::numbers::EXIT_THREAD => exit_handler(),
+            muos_abi::numbers::GET_TID => get_tid_handler(),
+            _ => Err(Error::UnknownSyscall),
+        },
         _ => Err(Error::UnknownSyscall),
     };
 
     let encoded = result.unwrap_or_else(|e| (e as usize).wrapping_neg());
-    // SAFETY: frame_ptr points to the valid mutable exception stack frame
+    // SAFETY: called only from SVCall; frame_ptr points to the valid mutable exception stack frame
     unsafe {
         (frame_ptr as *mut usize).write_volatile(encoded);
     }
 }
 
-fn boot_handler() -> ! {
+fn boot_handler(lr: usize) -> Error {
     defmt::trace!("boot handler");
+    let exc_return = crate::arch::exception::ExcReturn(lr as u32);
+    if exc_return.uses_psp() || scheduler::SCHEDULER_BOOTED.load(Ordering::Acquire) { // uses PSP == called from user mode
+        return Error::NotPermitted;
+    }
+
+    // flag as booted
+    scheduler::SCHEDULER_BOOTED.store(true, Ordering::Release);
+
     let (psp, ctrl, eret, stack_base, stack_size) =
         scheduler::with_scheduler(|s| {
             let (psp, ctrl, eret) = s.get_initial_thread_registers();
@@ -58,8 +81,17 @@ fn sleep_ms_handler(ms: usize) -> Result<usize, Error> {
     Ok(0)
 }
 
-unsafe fn spawn_thread_handler(trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
-    // SAFETY: ThreadFn is used as the function's address; address is usize (32 bit on cortex-m33)
+fn spawn_thread_handler(trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
+    // validate trampoline's addr and the Thumb bit
+    let stext = (&raw const crate::arch::memory::__stext) as usize;
+    let etext = (&raw const crate::arch::memory::__etext) as usize;
+    // TODO: only works for a single-image setup, so switch to checking against the program's code region when programs are in
+    let within_text = (trampoline & !1) >= stext && (trampoline & !1) < etext;
+    let thumb_set = trampoline & 1 == 1;
+    if !within_text || !thumb_set {
+        return Err(Error::InvalidArgs);
+    }
+
     let thread_start = ThreadStart {trampoline, r0, r1};
     scheduler::spawn_thread(thread_start)
 }

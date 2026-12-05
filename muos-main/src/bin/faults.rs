@@ -21,9 +21,9 @@
 
 use core::arch::asm;
 use core::hint::black_box;
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use muos_abi::syscall::{sleep_ms, spawn};
+use muos_abi::syscall::{sleep_ms, spawn, spawn_with};
 use muos_main::boot_with_initial_thread;
 use rp235x_hal as hal;
 
@@ -84,14 +84,12 @@ const SCENARIOS: [Scenario; 7] = [
 ];
 
 // ---- shared state ----
-// Threads take no argument yet, so the coordinator passes the scenario index
-// and collects results through these.
+// The coordinator collects results through these.
 
 const STAGE_NOT_STARTED: u32 = 0;
 const STAGE_ENTERED: u32 = 1;
 const STAGE_SURVIVED: u32 = 2;
 
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static STAGE: AtomicU32 = AtomicU32::new(STAGE_NOT_STARTED);
 
 static CANARY_EXPECTED: AtomicU32 = AtomicU32::new(0);
@@ -105,8 +103,8 @@ fn main() -> ! {
 
 // ---- the victim ----
 
-fn victim() {
-  let scenario = &SCENARIOS[CURRENT.load(Ordering::Acquire)];
+fn victim(index: usize) {
+  let scenario = &SCENARIOS[index];
   STAGE.store(STAGE_ENTERED, Ordering::Release);
   (scenario.trigger)();
   // Only reached if the fault did not happen, or the thread was resumed after it.
@@ -229,9 +227,8 @@ fn coordinator() {
 
 fn run_scenario(index: usize) -> bool {
   // 1. Let the victim run into its fault.
-  CURRENT.store(index, Ordering::Release);
   STAGE.store(STAGE_NOT_STARTED, Ordering::Release);
-  spawn(victim).expect("failed to spawn victim thread");
+  spawn_with(victim, index).expect("failed to spawn victim thread");
   sleep_ms(SETTLE_MS).expect("failed to sleep");
 
   match STAGE.load(Ordering::Acquire) {
@@ -248,12 +245,15 @@ fn run_scenario(index: usize) -> bool {
 
   // 2. Fill every free slot with a canary. That only works if the victim's
   //    slot was freed, and it shows that new threads still run correctly.
-  //    todo: once spawn returns an error and join exists, use those instead.
-  defmt::info!("faults:   victim stopped; starting canaries (a 'No available thread slot' panic here means the victim was not removed)");
+  //    todo: use join() once it exists.
+  defmt::info!("faults:   victim stopped; starting canaries");
   CANARY_OK.store(0, Ordering::Release);
   CANARY_BAD.store(0, Ordering::Release);
   for _ in 0..FREE_SLOTS {
-    spawn(canary);
+    if spawn(canary).is_err() {
+      defmt::error!("faults:   no free slot for a canary: the victim was not removed");
+      return false;
+    }
   }
 
   let mut waited = 0;
@@ -265,12 +265,12 @@ fn run_scenario(index: usize) -> bool {
       );
       return false;
     }
-    sleep_ms(10);
+    sleep_ms(10).expect("failed to sleep");
     waited += 10;
   }
   // The canaries count themselves just before exiting; give them time to
   // exit so the next scenario finds the slots free.
-  sleep_ms(20);
+  sleep_ms(20).expect("failed to sleep");
 
   let bad = CANARY_BAD.load(Ordering::Acquire);
   if bad != 0 {

@@ -37,10 +37,10 @@ const fn compute(mut x: u32) -> u32 {
     x
 }
 
-fn worker<const ID: usize>() {
+fn worker(id: usize) {
     // black_box keeps compiler from working out the result at build time
-    let result = compute(black_box(SEEDS[ID]));
-    RESULTS[ID].store(result, Ordering::Release);
+    let result = compute(black_box(SEEDS[id]));
+    RESULTS[id].store(result, Ordering::Release);
 }
 
 fn coordinator() {
@@ -53,8 +53,9 @@ fn coordinator() {
             result.store(0, Ordering::Relaxed);
         }
 
-        muos_abi::syscall::spawn(worker::<0>).expect("failed to spawn worker 0");
-        muos_abi::syscall::spawn(worker::<1>).expect("failed to spawn worker 1");
+        for id in 0..WORKERS {
+            muos_abi::syscall::spawn_with(worker, id).expect("failed to spawn worker");
+        }
 
         while RESULTS.iter().any(|r| r.load(Ordering::Acquire) == 0) {
             muos_abi::syscall::sleep_ms(10).expect("failed to sleep");

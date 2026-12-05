@@ -15,8 +15,11 @@ const RLAR_ATTRIDX0:            u32 = 0 << 1;
 const RLAR_ATTRIDX1:            u32 = 1 << 1;     // For device memory
 const RLAR_ENABLE:              u32 = 1 << 0;
 
+// linker symbols
 unsafe extern "C" {
     pub(crate) static _stack_start: u32;
+    pub(crate) static __stext: u32;
+    pub(crate) static __etext: u32;
 }
 pub(crate) const KERNEL_STACK_SIZE: u32 = 4096; // 4KB
 

@@ -10,9 +10,6 @@ const MEMFAULTENA_MASK: u32 = 1 << 16;
 const BUSFAULTENA_MASK: u32 = 1 << 17;
 const USGFAULTENA_MASK: u32 = 1 << 18;
 
-const EXC_RETURN_MODE_MASK: u32 = 1 << 3;
-const EXC_RETURN_SPSEL_MASK: u32 = 1 << 2;
-
 pub(crate) fn enable_faults() {
     // SAFETY: kernel boot consumed the SCB instance
     let scb = unsafe{ &*SCB::PTR };
@@ -182,7 +179,7 @@ enum FaultOrigin {
 }
 
 impl FaultOrigin {
-    fn determine(lr: u32, frame_valid: bool, frame_ptr: u32) -> Self {
+    fn determine(exc_return: crate::arch::exception::ExcReturn, frame_valid: bool, frame_ptr: u32) -> Self {
         let exc_handler_num = match frame_valid {
             true => {
                 // SAFETY: frame is valid => xPSR is at frame_base + 0x1C
@@ -191,9 +188,9 @@ impl FaultOrigin {
             false => None,
         };
 
-        if lr & EXC_RETURN_MODE_MASK == 0 {
+        if !exc_return.is_thread_mode() {
             Self::Kernel(exc_handler_num)
-        } else if lr & EXC_RETURN_SPSEL_MASK == 0 {
+        } else if !exc_return.uses_psp() { // thread mode but uses msp == kernel during boot
             Self::Boot
         } else {
             Self::Thread
@@ -256,9 +253,10 @@ extern "C" fn handle_fault(
     unsafe { scb.cfsr.write(cfsr); }
 
     let frame_valid = is_frame_valid(cfsr);
+    let exc_return = crate::arch::exception::ExcReturn(lr);
 
     let summary = FaultSummary::build(cfsr, mmfar, bfar, frame_valid, frame_ptr);
-    let origin = FaultOrigin::determine(lr, frame_valid, frame_ptr);
+    let origin = FaultOrigin::determine(exc_return, frame_valid, frame_ptr);
 
     let mut resolution = FaultResolution::determine(origin, &summary);
     if resolution == FaultResolution::KillThread {

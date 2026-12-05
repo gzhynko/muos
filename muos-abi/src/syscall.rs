@@ -1,6 +1,8 @@
 use core::arch::asm;
 use crate::numbers;
 
+pub const USER_SVC_IMMEDIATE: u8 = 0;
+
 #[repr(usize)]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Error {
@@ -23,17 +25,12 @@ impl From<usize> for Error {
     }
 }
 
-fn decode_with_result(result: usize) -> Result<usize, Error> {
+pub fn decode_with_result(result: usize) -> Result<usize, Error> {
     if result > usize::MAX - 4095 {
         Err(result.wrapping_neg().into())
     } else {
         Ok(result)
     }
-}
-
-#[inline(always)]
-pub fn scheduler_boot() {
-    syscall0(numbers::SCHEDULER_BOOT);
 }
 
 #[inline(always)]
@@ -101,7 +98,7 @@ pub fn spawn_with(f: fn(usize), arg: usize) -> Result<usize, Error> {
 }
 
 #[inline(always)]
-fn spawn_start(start: ThreadStart) -> Result<usize, Error> {
+pub fn spawn_start(start: ThreadStart) -> Result<usize, Error> {
     decode_with_result(syscall3(numbers::SPAWN_THREAD, start.trampoline, start.r0, start.r1))
 }
 
@@ -126,10 +123,11 @@ extern "C" fn start_with_arg(f: usize, arg: usize) -> ! {
 /// asm:
 
 #[inline(always)]
-fn syscall0(mut id_or_return: usize) -> usize {
+pub fn syscall0(mut id_or_return: usize) -> usize {
     unsafe {
         asm!(
-        "svc 0",
+        "svc #{imm}",
+        imm = const USER_SVC_IMMEDIATE,
         inlateout("r0") id_or_return,
         options(nostack)
         );
@@ -140,10 +138,11 @@ fn syscall0(mut id_or_return: usize) -> usize {
 }
 
 #[inline(always)]
-fn syscall1(mut id_or_return: usize, a0: usize) -> usize{
+pub fn syscall1(mut id_or_return: usize, a0: usize) -> usize{
     unsafe {
         asm!(
-        "svc 0",
+        "svc #{imm}",
+        imm = const USER_SVC_IMMEDIATE,
         inlateout("r0") id_or_return,
         in("r1") a0,
         options(nostack)
@@ -154,10 +153,11 @@ fn syscall1(mut id_or_return: usize, a0: usize) -> usize{
 }
 
 #[inline(always)]
-fn syscall2(mut id_or_return: usize, a0: usize, a1: usize) -> usize {
+pub fn syscall2(mut id_or_return: usize, a0: usize, a1: usize) -> usize {
     unsafe {
         asm!(
-        "svc 0",
+        "svc #{imm}",
+        imm = const USER_SVC_IMMEDIATE,
         inlateout("r0") id_or_return,
         in("r1") a0,
         in("r2") a1,
@@ -169,10 +169,11 @@ fn syscall2(mut id_or_return: usize, a0: usize, a1: usize) -> usize {
 }
 
 #[inline(always)]
-fn syscall3(mut id_or_return: usize, a0: usize, a1: usize, a2: usize) -> usize {
+pub fn syscall3(mut id_or_return: usize, a0: usize, a1: usize, a2: usize) -> usize {
     unsafe {
         asm!(
-        "svc 0",
+        "svc #{imm}",
+        imm = const USER_SVC_IMMEDIATE,
         inlateout("r0") id_or_return,
         in("r1") a0,
         in("r2") a1,

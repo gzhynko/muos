@@ -5,6 +5,7 @@ pub mod scheduler;
 mod syscall;
 pub mod thread;
 
+use core::arch::asm;
 use cortex_m::peripheral::scb::SystemHandler;
 
 pub(crate) const SYSTICK_FREQ_MS: u32 = 10; // 10 ms ticks
@@ -41,6 +42,19 @@ pub fn boot(
         cortex_m::interrupt::enable();
     }
 
-    muos_abi::syscall::scheduler_boot();
+    syscall0_imm(syscall::SYSCALL_KERNEL_SCHEDULER_BOOT);
     unreachable!("kernel still in boot after scheduler_boot");
+}
+
+#[inline(always)]
+fn syscall0_imm(mut id_or_return: usize) -> usize {
+    unsafe {
+        asm!(
+        "svc #{imm}",
+        imm = const syscall::KERNEL_SVC_IMMEDIATE,
+        inlateout("r0") id_or_return,
+        options(nostack)
+        );
+        id_or_return
+    }
 }

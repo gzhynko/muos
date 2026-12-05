@@ -27,7 +27,7 @@ pub extern "C" fn do_setup(
     )
 }
 
-pub(crate) fn build_thread(regs_start: u32, frame_start: u32, thread_start: muos_abi::syscall::ThreadStart,) {
+pub(crate) fn build_thread(regs_start: u32, frame_start: u32, thread_start: muos_abi::syscall::ThreadStart) {
     unsafe {
         // clear callee-saved regs
         let mut ptr = regs_start as *mut u32;

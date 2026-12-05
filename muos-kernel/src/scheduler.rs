@@ -1,4 +1,5 @@
 use core::cell::RefCell;
+use core::sync::atomic::AtomicBool;
 use cortex_m::interrupt::{self, Mutex};
 
 use crate::SYSTICK_FREQ_MS;
@@ -185,6 +186,9 @@ fn stack_range(slot: usize) -> (usize, usize) {
     (base, STACK_SIZE as usize)
 }
 
+/// marked and checked in boot_handler to ensure no duplicate init calls
+pub(crate) static SCHEDULER_BOOTED: AtomicBool = AtomicBool::new(false);
+
 static SCHEDULER: Mutex<RefCell<RRScheduler>> = Mutex::new(RefCell::new(RRScheduler::new()));
 
 pub(crate) fn with_scheduler<F, R>(f: F) -> R
@@ -198,7 +202,7 @@ pub(crate) fn init_scheduler(first_thread_start: muos_abi::syscall::ThreadStart)
     let idle_thread_start = muos_abi::syscall::ThreadStart::new(idle_thread);
     with_scheduler(|sched| {
         sched.spawn_idle(idle_thread_start);
-        sched.spawn(first_thread_start);
+        sched.spawn(first_thread_start).expect("failed to spawn first thread");
     });
 }
 
