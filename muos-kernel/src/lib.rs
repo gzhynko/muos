@@ -5,14 +5,13 @@ pub mod scheduler;
 mod syscall;
 pub mod thread;
 
-use crate::thread::ThreadFn;
 use cortex_m::peripheral::scb::SystemHandler;
 
 pub(crate) const SYSTICK_FREQ_MS: u32 = 10; // 10 ms ticks
 
 
 pub fn boot(
-    first_thread: ThreadFn,
+    first_thread: fn(),
     clock_freq: u32,
     mut scb: cortex_m::peripheral::SCB,
     syst: cortex_m::peripheral::SYST,
@@ -30,6 +29,8 @@ pub fn boot(
     }
 
     crate::arch::tick::setup_systick(clock_freq, syst);
+    
+    let first_thread = muos_abi::syscall::ThreadStart::new(first_thread);
     scheduler::init_scheduler(first_thread);
 
     arch::fault::enable_faults();

@@ -5,7 +5,6 @@ use core::arch::naked_asm;
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use muos_kernel::thread::ThreadFn;
 use rp235x_hal::{self as hal, Clock};
 use muos_main::boot_with_initial_thread;
 
@@ -35,7 +34,7 @@ static REPORTS: [Report; THREADS] = [const {
 
 #[hal::entry]
 fn main() -> ! {
-  boot_with_initial_thread(coordinator as ThreadFn);
+  boot_with_initial_thread(coordinator);
 }
 
 fn thread<const ID: usize>() {
@@ -96,13 +95,13 @@ unsafe extern "C" fn check_registers<const ID: usize>() -> ! {
 /// The only thread that logs: defmt panics if two threads log at once.
 fn coordinator() {
   defmt::info!("regtest: start");
-  muos_abi::syscall::spawn_thread(thread::<0>);
-  muos_abi::syscall::spawn_thread(thread::<1>);
+  muos_abi::syscall::spawn(thread::<0>).expect("failed to spawn thread 0");
+  muos_abi::syscall::spawn(thread::<1>).expect("failed to spawn thread 1");
 
   let mut last_passes = [0; THREADS];
   let mut checks: u32 = 0;
   loop {
-    muos_abi::syscall::sleep_ms(CHECK_PERIOD_MS);
+    muos_abi::syscall::sleep_ms(CHECK_PERIOD_MS).expect("failed to sleep");
 
     let mut ok = true;
     for (id, report) in REPORTS.iter().enumerate() {

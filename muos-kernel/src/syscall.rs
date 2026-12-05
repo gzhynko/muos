@@ -1,26 +1,33 @@
-use muos_abi::numbers::{EXIT_THREAD, SCHEDULER_BOOT, SLEEP_MS, SPAWN_THREAD, YIELD_NOW};
+use muos_abi::syscall::{Error, ThreadStart};
 use crate::{scheduler};
-use crate::thread::{ExitReason, ThreadFn};
+use crate::thread::{ExitReason};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn syscall_dispatcher(
-    id: usize,    // r0
-    a1: usize,    // r1
-    a2: usize,    // r2
-    a3: usize,    // r3
+    lr: usize,
+    frame_ptr: usize,
 ) {
-    //defmt::trace!("syscall dispatch: {:#x} {:#x} {:#x} {:#x}", id, a1, a2, a3);
-    match id {
-        SCHEDULER_BOOT => boot_handler(a1, a2, a3),
-        YIELD_NOW => yield_handler(a1, a2, a3),
-        SLEEP_MS => sleep_ms_handler(a1, a2, a3),
-        SPAWN_THREAD => spawn_thread_handler(a1, a2, a3),
-        EXIT_THREAD => exit_handler(a1, a2, a3),
-        _ => panic!("syscall_dispatcher: no handler registered for id {}", id),
+    // SAFETY: frame_ptr points to the valid mutable exception stack frame
+    let [id, a1, a2, a3] = unsafe { *(frame_ptr as *const [usize; 4]) };
+
+    let result = match id {
+        muos_abi::numbers::SCHEDULER_BOOT => boot_handler(),
+        muos_abi::numbers::YIELD_NOW => yield_handler(),
+        muos_abi::numbers::SLEEP_MS => sleep_ms_handler(a1),
+        muos_abi::numbers::SPAWN_THREAD => spawn_thread_handler(a1, a2, a3),
+        muos_abi::numbers::EXIT_THREAD => exit_handler(),
+        muos_abi::numbers::GET_TID => get_tid_handler(),
+        _ => Err(Error::UnknownSyscall),
+    };
+
+    let encoded = result.unwrap_or_else(|e| (e as usize).wrapping_neg());
+    // SAFETY: frame_ptr points to the valid mutable exception stack frame
+    unsafe {
+        (frame_ptr as *mut usize).write_volatile(encoded);
     }
 }
 
-extern "C" fn boot_handler(_: usize, _: usize, _: usize) {
+fn boot_handler() -> ! {
     defmt::trace!("boot handler");
     let (psp, ctrl, eret, stack_base, stack_size) =
         scheduler::with_scheduler(|s| {
@@ -38,25 +45,33 @@ extern "C" fn boot_handler(_: usize, _: usize, _: usize) {
     }
 }
 
-extern "C" fn yield_handler(_: usize, _: usize, _: usize) {
+fn yield_handler() -> Result<usize, Error> {
     defmt::trace!("yield handler");
     cortex_m::peripheral::SCB::set_pendsv();
+    Ok(0)
 }
 
-extern "C" fn sleep_ms_handler(ms: usize, _: usize, _: usize) {
+fn sleep_ms_handler(ms: usize) -> Result<usize, Error> {
     defmt::trace!("sleep_ms handler: {}", ms);
     scheduler::with_scheduler(|sched| sched.syscall_sleep_ms(ms));
     cortex_m::peripheral::SCB::set_pendsv();
+    Ok(0)
 }
 
-unsafe extern "C" fn spawn_thread_handler(fn_ptr: usize, _: usize, _: usize) {
+unsafe fn spawn_thread_handler(trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
     // SAFETY: ThreadFn is used as the function's address; address is usize (32 bit on cortex-m33)
-    let thread_fn = unsafe { core::mem::transmute::<usize, ThreadFn>(fn_ptr) };
-    scheduler::spawn_thread(thread_fn);
+    let thread_start = ThreadStart {trampoline, r0, r1};
+    scheduler::spawn_thread(thread_start)
 }
 
-extern "C" fn exit_handler(_: usize, _: usize, _: usize) {
+fn exit_handler() -> Result<usize, Error> {
     defmt::trace!("exit handler");
     scheduler::with_scheduler(|sched| sched.exit_current_thread(ExitReason::Syscall));
     cortex_m::peripheral::SCB::set_pendsv();
+    Ok(0)
+}
+
+fn get_tid_handler() -> Result<usize, Error> {
+    defmt::trace!("get tid handler");
+    Ok(scheduler::with_scheduler(|sched| sched.get_current_tid()))
 }

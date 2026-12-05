@@ -286,8 +286,8 @@ extern "C" fn capture_fault() {
     "mov r0, LR", // save LR to R0 (first arg)
     "tst LR, #4", // test bit 2 of EXC_RETURN (in LR)
     "ite eq", // if-then-else (checks Z = 1, where Z is set by tst above)
-    "MRSEQ r1, MSP", // bit 2 == 0: main stack pointer (MSP) used => save it to R1 (second arg)
-    "MRSNE r1, PSP", // bit 2 == 1: process stack pointer (PSP) used => ditto
+    "mrseq r1, MSP", // bit 2 == 0: main stack pointer (MSP) used => save it to R1 (second arg)
+    "mrsne r1, PSP", // bit 2 == 1: process stack pointer (PSP) used => ditto
 
     "push {{r4, LR}}", // save original LR (include r4 as well for 8 byte stack alignment)
     "bl {handle}", // handle the fault

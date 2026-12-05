@@ -23,8 +23,7 @@ use core::arch::asm;
 use core::hint::black_box;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use muos_abi::syscall::{sleep_ms, spawn_thread};
-use muos_kernel::thread::ThreadFn;
+use muos_abi::syscall::{sleep_ms, spawn};
 use muos_main::boot_with_initial_thread;
 use rp235x_hal as hal;
 
@@ -101,7 +100,7 @@ static CANARY_BAD: AtomicU32 = AtomicU32::new(0);
 
 #[hal::entry]
 fn main() -> ! {
-  boot_with_initial_thread(coordinator as ThreadFn);
+  boot_with_initial_thread(coordinator);
 }
 
 // ---- the victim ----
@@ -232,8 +231,8 @@ fn run_scenario(index: usize) -> bool {
   // 1. Let the victim run into its fault.
   CURRENT.store(index, Ordering::Release);
   STAGE.store(STAGE_NOT_STARTED, Ordering::Release);
-  spawn_thread(victim);
-  sleep_ms(SETTLE_MS);
+  spawn(victim).expect("failed to spawn victim thread");
+  sleep_ms(SETTLE_MS).expect("failed to sleep");
 
   match STAGE.load(Ordering::Acquire) {
     STAGE_ENTERED => {}
@@ -254,7 +253,7 @@ fn run_scenario(index: usize) -> bool {
   CANARY_OK.store(0, Ordering::Release);
   CANARY_BAD.store(0, Ordering::Release);
   for _ in 0..FREE_SLOTS {
-    spawn_thread(canary);
+    spawn(canary);
   }
 
   let mut waited = 0;

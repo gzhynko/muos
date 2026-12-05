@@ -2,7 +2,7 @@ use core::cell::RefCell;
 use cortex_m::interrupt::{self, Mutex};
 
 use crate::SYSTICK_FREQ_MS;
-use crate::thread::{BlockReason, ExitReason, Thread, ThreadFn, ThreadState, STACK_SIZE, THREAD_STACKS};
+use crate::thread::{BlockReason, ExitReason, Thread, ThreadState, STACK_SIZE, THREAD_STACKS};
 
 pub(crate) const MAX_THREADS: usize = 4;
 
@@ -42,28 +42,37 @@ impl RRScheduler {
         matches!(&self.threads[tid], Some(t) if t.state == ThreadState::Ready)
     }
 
-    fn create(&mut self, thread_fn: ThreadFn) -> usize {
-        let slot = self.threads.iter().position(Option::is_none)
-            .expect("No available thread slot");
-        let (stack_base, stack_size) = stack_range(slot);
-        let stack_top = (stack_base + stack_size) as u32;
+    fn create(&mut self, thread_start: muos_abi::syscall::ThreadStart) -> Option<usize> {
+        let slot = self.threads.iter().position(Option::is_none);
+        if let Some(slot) = slot {
+            let (stack_base, stack_size) = stack_range(slot);
+            let stack_top = (stack_base + stack_size) as u32;
 
-        self.threads[slot] = Some(Thread::from_thread_fn(thread_fn, stack_top));
-        slot
+            self.threads[slot] = Some(Thread::new(thread_start, stack_top));
+            Some(slot)
+        } else {
+            None
+        }
     }
 
-    fn spawn_idle(&mut self, fn_idle: ThreadFn) {
+    fn spawn_idle(&mut self, thread_start: muos_abi::syscall::ThreadStart) {
         if self.idle_thread_id.is_some() {
             panic!("Idle thread already spawned");
         }
-        self.idle_thread_id = Some(self.create(fn_idle));
+        self.idle_thread_id = Some(self.create(thread_start).expect("failed to create idle thread - slots full"));
     }
 
-    pub(crate) fn spawn(&mut self, thread_fn: ThreadFn) {
-        let slot = self.create(thread_fn);
-        defmt::trace!("spawn: slot: {}", slot);
-        if self.current_thread_id.is_none() {
-            self.current_thread_id = Some(slot);
+    pub(crate) fn spawn(&mut self, thread_start: muos_abi::syscall::ThreadStart) -> Result<usize, muos_abi::syscall::Error> {
+        let slot = self.create(thread_start);
+        if let Some(slot) = slot {
+            defmt::trace!("spawn: slot: {}", slot);
+            if self.current_thread_id.is_none() {
+                self.current_thread_id = Some(slot);
+            }
+
+            Ok(slot)
+        } else {
+            Err(muos_abi::syscall::Error::NoFreeSlots)
         }
     }
 
@@ -135,6 +144,10 @@ impl RRScheduler {
         stack_range(self.current())
     }
 
+    pub(crate) fn get_current_tid(&self) -> usize {
+        self.current()
+    }
+
     pub(crate) fn exit_current_thread(&mut self, exit_reason: ExitReason) -> Option<usize> {
         if self.current_thread_id.is_none_or(|id| Some(id) == self.idle_thread_id) {
             return None;
@@ -181,15 +194,16 @@ where
     interrupt::free(|cs| f(&mut SCHEDULER.borrow(cs).borrow_mut()))
 }
 
-pub(crate) fn init_scheduler(first_thread: ThreadFn) {
+pub(crate) fn init_scheduler(first_thread_start: muos_abi::syscall::ThreadStart) {
+    let idle_thread_start = muos_abi::syscall::ThreadStart::new(idle_thread);
     with_scheduler(|sched| {
-        sched.spawn_idle(idle_thread);
-        sched.spawn(first_thread);
+        sched.spawn_idle(idle_thread_start);
+        sched.spawn(first_thread_start);
     });
 }
 
-pub(crate) fn spawn_thread(thread_fn: ThreadFn) {
-    with_scheduler(|sched| sched.spawn(thread_fn));
+pub(crate) fn spawn_thread(thread_start: muos_abi::syscall::ThreadStart) -> Result<usize, muos_abi::syscall::Error> {
+    with_scheduler(|sched| sched.spawn(thread_start))
 }
 
 /// takes the outgoing thread's stack pointer and
@@ -203,7 +217,6 @@ pub(crate) fn switch(old_sp: u32) -> (u32, usize, usize) {
 }
 
 fn idle_thread() {
-    defmt::debug!("ENTERED IDLE THREAD!");
     loop {
         cortex_m::asm::wfi(); // wait for next interrupt
     }

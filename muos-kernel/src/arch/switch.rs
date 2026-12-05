@@ -1,5 +1,4 @@
 use core::arch::naked_asm;
-use crate::thread::{ThreadContext, ThreadFn};
 
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
@@ -28,7 +27,7 @@ pub extern "C" fn do_setup(
     )
 }
 
-pub(crate) fn build_thread(regs_start: u32, frame_start: u32, fn_addr: u32,) {
+pub(crate) fn build_thread(regs_start: u32, frame_start: u32, thread_start: muos_abi::syscall::ThreadStart,) {
     unsafe {
         // clear callee-saved regs
         let mut ptr = regs_start as *mut u32;
@@ -40,13 +39,13 @@ pub(crate) fn build_thread(regs_start: u32, frame_start: u32, fn_addr: u32,) {
         // write initial exception frame
         let frame_ptr = frame_start as *mut u32;
         let frame = [
-            fn_addr,            // R0: argument (thread entry fn)
-            0,                  // R1
+            thread_start.r0 as u32,            // R0: argument (thread entry fn)
+            thread_start.r1 as u32,                  // R1
             0,                  // R2
             0,                  // R3
             0,                  // R12
             0xFFFFFFFD,         // LR (return to thread mode using PSP)
-            (thread_trampoline as u32) | 1,  // PC (thread entry point)
+            (thread_start.trampoline as u32) & !1,  // PC (thread entry point; clear thumb bit)
             0x01000000,         // xPSR (Thumb mode)
         ];
 
@@ -54,14 +53,6 @@ pub(crate) fn build_thread(regs_start: u32, frame_start: u32, fn_addr: u32,) {
             frame_ptr.add(i).write(w);
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn thread_trampoline(f: ThreadFn) {
-    // call the user function
-    f();
-    // if it ever returns, trap into exit
-    muos_abi::syscall::exit_thread();
 }
 
 pub unsafe extern "C" fn handle_pend_sv(

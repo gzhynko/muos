@@ -3,7 +3,6 @@
 use {defmt_rtt as _, panic_probe as _};
 
 use rp235x_hal::{self as hal, clocks::ClocksManager, pac, Clock};
-use muos_kernel::thread::ThreadFn;
 
 #[unsafe(link_section = ".start_block")]
 #[used]
@@ -33,7 +32,7 @@ pub fn init_clocks(
       .unwrap()
 }
 
-pub fn boot_with_initial_thread(initial_thread: ThreadFn) -> ! {
+pub fn boot_with_initial_thread(initial_thread: fn()) -> ! {
   let mut pac = pac::Peripherals::take().unwrap();
   let core = cortex_m::peripheral::Peripherals::take().unwrap();
 

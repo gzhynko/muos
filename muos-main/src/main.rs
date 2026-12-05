@@ -8,8 +8,6 @@ use rp235x_hal::{self as hal, pio::{PIOExt}, dma::DMAExt, Clock};
 
 use rp235x_hal::dma::{SingleChannel};
 
-use muos_kernel::thread::ThreadFn;
-
 #[hal::entry]
 fn main() -> ! {
   // grab our singleton objects
@@ -49,7 +47,7 @@ fn main() -> ! {
   let pio_spi = PioSpi::new(&mut pio, sm0, clock_pin, data_pin, dma.ch0, cs_pin_func);
   //let mut cyw43_driver = cyw43_min::new(on_pin_func, pio_spi, timer.clone());
 
-  muos_kernel::boot(thread1 as ThreadFn, clocks.system_clock.freq().to_Hz(), core.SCB, core.SYST, core.MPU);
+  muos_kernel::boot(thread1, clocks.system_clock.freq().to_Hz(), core.SCB, core.SYST, core.MPU);
 
   defmt::error!("ERROR: still in main after do_setup!");
 
@@ -58,8 +56,8 @@ fn main() -> ! {
 }
 
 fn thread1() {
-  defmt::debug!("hello from thread 1");
-  muos_abi::syscall::sleep_ms(5000);
+  defmt::debug!("hello from thread 1 (tid: {})", muos_abi::syscall::get_tid().expect("failed to get tid"));
+  muos_abi::syscall::sleep_ms(5000).expect("failed to sleep");
   defmt::debug!("AFTER from thread 1");
 }
 
@@ -67,7 +65,7 @@ fn thread2() {
   defmt::debug!("hello from thread 2");
   //yield_now();
   defmt::debug!("AFTER from thread 2");
-  muos_abi::syscall::spawn_thread(thread3 as fn() -> ());
+  muos_abi::syscall::spawn(thread3).expect("failed to spawn thread3");
 }
 
 fn thread3() {
@@ -75,13 +73,13 @@ fn thread3() {
   //yield_now();
   defmt::debug!("thread 3: inft loop");
 
-  muos_abi::syscall::sleep_ms(1000);
+  muos_abi::syscall::sleep_ms(1000).expect("failed to sleep");
   defmt::debug!("thread 3: after 1000ms sleep");
 
   let mut a = 0;
   for _ in 0..1_00 {
     a += 10;
-    muos_abi::syscall::sleep_ms(10);
+    muos_abi::syscall::sleep_ms(10).expect("failed to sleep");
   }
 
   defmt::debug!("thread 3: {}", a);

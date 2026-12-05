@@ -47,20 +47,20 @@ unsafe fn mpu_program_region(region: u8, base: usize, size: usize, rbar_ap: u32,
     let aligned_end = ((end_addr + alignment - 1) / alignment) * alignment;
     let aligned_size = aligned_end - aligned_base;
 
-    let base_reg = aligned_base as u32;
-    let limit_reg = (aligned_base + aligned_size - 1) as u32;
+    let base_reg = (aligned_base as u32) & !0x1F;
+    let limit_reg = ((aligned_base + aligned_size - 1) as u32) & !0x1F;
 
     // Select region
     mpu.rnr.write(region as u32);
 
-    // RBAR: base | AP | XN | SH (shareability=0 for now)
+    // RBAR: base[31:5] | SH[4:3] | AP[2:1] | XN[0]
     let mut rbar = base_reg | rbar_ap;
     if xn {
         rbar |= RBAR_XN;
     }
     mpu.rbar.write(rbar);
 
-    // RLAR: limit | AttrIndx | ENABLE
+    // RLAR: limit[31:5] | PXN[4] | AttrIndx[3:1] | ENABLE[0]
     let rlar = limit_reg | attr_idx | RLAR_ENABLE;
     mpu.rlar.write(rlar);
 }

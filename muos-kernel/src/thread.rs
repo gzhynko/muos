@@ -1,6 +1,6 @@
 use crate::scheduler::MAX_THREADS;
 
-pub(crate) const STACK_SIZE: u32 = 1024; // bytes
+pub(crate) const STACK_SIZE: u32 = 2048; // bytes
 
 #[repr(align(8))]
 pub(crate) struct ThreadStack {
@@ -15,8 +15,6 @@ pub(crate) static mut THREAD_STACKS: [ThreadStack; MAX_THREADS] = [
     ThreadStack { stack: [0; STACK_SIZE as usize] },
     ThreadStack { stack: [0; STACK_SIZE as usize] },
 ];
-
-pub type ThreadFn = fn() -> ();
 
 #[derive(Copy, Clone, PartialEq)]
 pub enum BlockReason {
@@ -47,7 +45,6 @@ pub struct ThreadContext {
 pub struct Thread {
     pub context: ThreadContext,
     pub prio: u32,
-    pub fn_addr: u32,
     pub privileged: bool,
     pub fp: bool, // whether thread starts with floating point context enabled
     pub state: ThreadState,
@@ -55,11 +52,8 @@ pub struct Thread {
 
 impl Thread {
     pub fn new(
+        thread_start: muos_abi::syscall::ThreadStart,
         stack_addr: u32,
-        prio: u32,
-        fn_addr: u32,
-        privileged: bool,
-        fp: bool,
     ) -> Self {
         const CALLEE_REGS_SIZE: u32 = 8 * 4;
         const EXC_FRAME_SIZE: u32 = 8 * 4;
@@ -71,27 +65,15 @@ impl Thread {
 
         assert!(frame_start % 8 == 0 && regs_start % 8 == 0);
 
-        crate::arch::switch::build_thread(regs_start, frame_start, fn_addr);
+        crate::arch::switch::build_thread(regs_start, frame_start, thread_start);
 
         Thread {
             context: ThreadContext { stack_addr: regs_start },
-            prio,
-            fn_addr,
-            privileged,
-            fp,
+            prio: 0,
+            privileged: false,
+            fp: false,
             state: ThreadState::Ready,
         }
-    }
-
-    pub fn from_thread_fn(thread_fn: ThreadFn, stack_addr: u32) -> Self {
-        defmt::trace!("thread: from_thread_fn: stack addr: {:#x}", stack_addr);
-        Self::new(
-            stack_addr,
-            0,
-            thread_fn as u32,
-            false,
-            false,
-        )
     }
 
     pub fn get_ctrl(&self) -> u32 {

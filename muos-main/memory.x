@@ -17,10 +17,8 @@ MEMORY {
     * of access times.
     * Example: Separate stacks for core0 and core1.
     */
-  /* --- dedicate SRAM4 (4 kB) for RTOS thread stacks --- */
-  THREAD_STACKS : ORIGIN = 0x20080000, LENGTH = 4K    /* uses the SRAM4 bank */
-
-  SRAM5 : ORIGIN = 0x20081000, LENGTH = 4K
+  /* --- dedicate SRAM4 (8 kB) for OS thread stacks --- */
+  THREAD_STACKS : ORIGIN = 0x20080000, LENGTH = 8K    /* uses the SRAM4 bank */
 }
 
 SECTIONS {

@@ -4,7 +4,6 @@
 use core::hint::black_box;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use muos_kernel::thread::ThreadFn;
 use rp235x_hal::{self as hal};
 use muos_main::boot_with_initial_thread;
 
@@ -17,7 +16,7 @@ static RESULTS: [AtomicU32; WORKERS] = [const { AtomicU32::new(0) }; WORKERS];
 
 #[hal::entry]
 fn main() -> ! {
-    boot_with_initial_thread(coordinator as ThreadFn);
+    boot_with_initial_thread(coordinator);
 }
 
 /// xorshift32; iterated long enough for a worker to be preempted midway
@@ -54,17 +53,17 @@ fn coordinator() {
             result.store(0, Ordering::Relaxed);
         }
 
-        muos_abi::syscall::spawn_thread(worker::<0>);
-        muos_abi::syscall::spawn_thread(worker::<1>);
+        muos_abi::syscall::spawn(worker::<0>).expect("failed to spawn worker 0");
+        muos_abi::syscall::spawn(worker::<1>).expect("failed to spawn worker 1");
 
         while RESULTS.iter().any(|r| r.load(Ordering::Acquire) == 0) {
-            muos_abi::syscall::sleep_ms(10);
+            muos_abi::syscall::sleep_ms(10).expect("failed to sleep");
         }
 
         // workers store their result just before exiting. give them time to exit,
         // because spawning panics when there is no free slot.
         // todo: join() instead to avoid the wait
-        muos_abi::syscall::sleep_ms(20);
+        muos_abi::syscall::sleep_ms(20).expect("failed to sleep");
 
         round = round.wrapping_add(1);
 
