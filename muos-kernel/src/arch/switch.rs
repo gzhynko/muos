@@ -1,5 +1,49 @@
 use core::arch::naked_asm;
 
+pub(crate) const XPSR_THUMB_BIT: u32 = 1 << 24;
+
+/// software-saved context frame pushed/popped by PendSV
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct ContextFrame {
+    pub r4: u32,
+    pub r5: u32,
+    pub r6: u32,
+    pub r7: u32,
+    pub r8: u32,
+    pub r9: u32,
+    pub r10: u32,
+    pub r11: u32,
+    pub exc_return: u32, // LR
+}
+
+/// hardware-stacked exception frame pushed on exception entry and popped on exc_return
+#[repr(C)]
+pub(crate) struct ExceptionFrame {
+    pub r0: u32,
+    pub r1: u32,
+    pub r2: u32,
+    pub r3: u32,
+    pub r12: u32,
+    pub lr: u32,
+    pub pc: u32,
+    pub xpsr: u32,
+}
+
+pub(crate) const CALLEE_REGS_SIZE: u32 = size_of::<ContextFrame>() as u32;
+pub(crate) const EXC_FRAME_SIZE: u32 = size_of::<ExceptionFrame>() as u32;
+pub(crate) const PSPLIM_BUFFER: u32 = CALLEE_REGS_SIZE.next_multiple_of(8);
+
+// min usable stack size for assertion; assume min of 128 bytes of call frame headroom for the thread's functions
+pub(crate) const MIN_THREAD_USABLE_STACK: u32 =
+    EXC_FRAME_SIZE + CALLEE_REGS_SIZE + 128;
+const _: () = assert!(
+    PSPLIM_BUFFER + CALLEE_REGS_SIZE + EXC_FRAME_SIZE + 8 + MIN_THREAD_USABLE_STACK
+        <= crate::config::STACK_SIZE
+);
+
+const STACK_ALIGN_MASK: u32 = !0x7; // 8 byte stack alignment
+
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub extern "C" fn do_setup(
@@ -27,32 +71,39 @@ pub extern "C" fn do_setup(
     )
 }
 
-pub(crate) fn build_thread(regs_start: u32, frame_start: u32, thread_start: muos_abi::syscall::ThreadStart) {
+pub(crate) fn build_thread(stack_addr: u32, thread_start: muos_abi::syscall::ThreadStart) -> u32 {
+    let stack_top = stack_addr & STACK_ALIGN_MASK; // enforce stack alignment
+
+    let frame_start = stack_top - EXC_FRAME_SIZE;
+    let regs_start  = frame_start - CALLEE_REGS_SIZE;
+
     unsafe {
-        // clear callee-saved regs
-        let mut ptr = regs_start as *mut u32;
-        for _ in 0..8 {
-            ptr.write(0);
-            ptr = ptr.add(1);
-        }
+        // init context frame
+        (regs_start as *mut ContextFrame).write(ContextFrame {
+            exc_return: crate::arch::exception::EXC_RETURN_THREAD_PSP,
+            ..Default::default() // all zeroes
+        });
 
-        // write initial exception frame
-        let frame_ptr = frame_start as *mut u32;
-        let frame = [
-            thread_start.r0 as u32,            // R0: argument (thread entry fn)
-            thread_start.r1 as u32,                  // R1
-            0,                  // R2
-            0,                  // R3
-            0,                  // R12
-            0xFFFFFFFD,         // LR (return to thread mode using PSP)
-            (thread_start.trampoline as u32) & !1,  // PC (thread entry point; clear thumb bit)
-            0x01000000,         // xPSR (Thumb mode)
-        ];
-
-        for (i, &w) in frame.iter().enumerate() {
-            frame_ptr.add(i).write(w);
-        }
+        // init hardware exception frame
+        (frame_start as *mut ExceptionFrame).write(ExceptionFrame {
+            r0: thread_start.r0 as u32,
+            r1: thread_start.r1 as u32,
+            r2: 0,
+            r3: 0,
+            r12: 0,
+            lr: 0, // thread exits via trampoline exit syscall, never by returning through LR
+            pc: (thread_start.trampoline as u32) & !1, // clear thumb bit for stacked PC
+            xpsr: XPSR_THUMB_BIT,
+        });
     }
+
+    regs_start
+}
+
+pub(crate) unsafe fn read_initial_frame(stack_addr: u32) -> (u32, u32) {
+    let ctx = unsafe { &*(stack_addr as *const ContextFrame) };
+    let psp = stack_addr + CALLEE_REGS_SIZE;
+    (psp, ctx.exc_return)
 }
 
 pub unsafe extern "C" fn handle_pend_sv(
@@ -72,15 +123,15 @@ pub unsafe extern "C" fn handle_pend_sv(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn PendSV() -> ! {
     naked_asm!(
-    // save r4-r11, then hand the scheduler the resulting SP so it can store it as the old thread's stack_addr
+    // save r4-r11 and LR, then hand the scheduler the resulting SP so it can store it as the old thread's stack_addr
     "mrs    r3, PSP", // r3 = old SP
-    "stmdb  r3!, {{r4-r11}}",
+    "stmdb  r3!, {{r4-r11, LR}}",
     "mov    r0, r3",
     "bl     {handler}",
 
-    // load the new thread's SP (regs_start), pop its r4–r11, restore PSP
+    // load the new thread's SP (regs_start), pop its LR and r4–r11, restore PSP
     "mov    r3, r0", // r3 = r0 (next thread's SP)
-    "ldmia  r3!, {{r4-r11}}",
+    "ldmia  r3!, {{r4-r11, LR}}",
     "msr    PSP, r3",
 
     // make sure memory is coherent before EXC_RETURN
@@ -88,9 +139,7 @@ pub unsafe extern "C" fn PendSV() -> ! {
     "isb",
 
     // return from exception
-    "ldr    lr, ={exc_ret}",
-    "bx     lr",
+    "bx     LR",
     handler = sym handle_pend_sv,
-    exc_ret = const 0xFFFF_FFFDu32,
     )
 }

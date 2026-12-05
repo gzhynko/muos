@@ -4,12 +4,10 @@ pub(crate) mod arch;
 pub mod scheduler;
 mod syscall;
 pub mod thread;
+mod config;
 
 use core::arch::asm;
 use cortex_m::peripheral::scb::SystemHandler;
-
-pub(crate) const SYSTICK_FREQ_MS: u32 = 10; // 10 ms ticks
-
 
 pub fn boot(
     first_thread: fn(),

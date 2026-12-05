@@ -21,9 +21,6 @@ unsafe extern "C" {
     pub(crate) static __stext: u32;
     pub(crate) static __etext: u32;
 }
-pub(crate) const KERNEL_STACK_SIZE: u32 = 4096; // 4KB
-
-const PSPLIM_BUFFER: u32 = 96;
 
 const STKOFHFNMIGN_MASK: u32 = 1 << 10;
 
@@ -148,7 +145,7 @@ unsafe fn mpu_program_thread(stack_addr: usize, stack_size: usize) {
 pub(crate) fn setup_msplim(scb: &cortex_m::peripheral::SCB) {
     // set MSPLIM to the kernel stack limit
     unsafe {
-        let stack_limit = (&_stack_start as *const u32) as u32 - KERNEL_STACK_SIZE;
+        let stack_limit = (&_stack_start as *const u32) as u32 - crate::config::KERNEL_STACK_SIZE;
         cortex_m::register::msplim::write(stack_limit);
 
         // let fault handlers ignore the limit by setting the STKOFHFNMIGN bit
@@ -159,6 +156,6 @@ pub(crate) fn setup_msplim(scb: &cortex_m::peripheral::SCB) {
 }
 
 pub(crate) unsafe fn protect_for_thread(stack_addr: usize, stack_size: usize) {
-    cortex_m::register::psplim::write(stack_addr as u32 + PSPLIM_BUFFER); // set PSPLIM to the incoming thread's stack base, with a buffer for PendSV's register save
+    cortex_m::register::psplim::write(stack_addr as u32 + crate::arch::switch::PSPLIM_BUFFER); // set PSPLIM to the incoming thread's stack base, with a buffer for PendSV's register save
     mpu_program_thread(stack_addr, stack_size);
 }

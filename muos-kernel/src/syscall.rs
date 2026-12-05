@@ -13,9 +13,15 @@ pub unsafe extern "C" fn syscall_dispatcher(
     frame_ptr: usize,
 ) {
     // SAFETY: called only from SVCall; frame_ptr points to the valid mutable exception stack frame
-    let frame = unsafe { &*(frame_ptr as *const [usize; 8]) };
-    let [id, a1, a2, a3, _r12, _lr, return_pc, _xpsr] = *frame;
-
+    let frame = unsafe { &mut *(frame_ptr as *mut crate::arch::switch::ExceptionFrame) };
+    let (id, a1, a2, a3, return_pc) = (
+        frame.r0 as usize,
+        frame.r1 as usize,
+        frame.r2 as usize,
+        frame.r3 as usize,
+        frame.pc as usize,
+    );
+    
     let svc_instr_addr = (return_pc & !1) - 2;
     let svc_imm: u8 = unsafe { *(svc_instr_addr as *const u8) };
 
@@ -36,10 +42,7 @@ pub unsafe extern "C" fn syscall_dispatcher(
     };
 
     let encoded = result.unwrap_or_else(|e| (e as usize).wrapping_neg());
-    // SAFETY: called only from SVCall; frame_ptr points to the valid mutable exception stack frame
-    unsafe {
-        (frame_ptr as *mut usize).write_volatile(encoded);
-    }
+    frame.r0 = encoded as u32;
 }
 
 fn boot_handler(lr: usize) -> Error {

@@ -2,16 +2,10 @@ use core::cell::RefCell;
 use core::sync::atomic::AtomicBool;
 use cortex_m::interrupt::{self, Mutex};
 
-use crate::SYSTICK_FREQ_MS;
-use crate::thread::{BlockReason, ExitReason, Thread, ThreadState, STACK_SIZE, THREAD_STACKS};
-
-pub(crate) const MAX_THREADS: usize = 4;
-
-const EXC_RETURN_THREAD_PSP: u32 = 0xFFFF_FFFD;
-const CALLEE_REGS_SIZE: u32 = 8 * 4;
+use crate::thread::{BlockReason, ExitReason, Thread, ThreadState, THREAD_STACKS};
 
 pub(crate) struct RRScheduler {
-    threads: [Option<Thread>; MAX_THREADS],
+    threads: [Option<Thread>; crate::config::MAX_THREADS],
     current_thread_id: Option<usize>,
     idle_thread_id: Option<usize>,
     tick_count: usize,
@@ -20,7 +14,7 @@ pub(crate) struct RRScheduler {
 impl RRScheduler {
     const fn new() -> Self {
         RRScheduler {
-            threads: [None; MAX_THREADS],
+            threads: [None; crate::config::MAX_THREADS],
             current_thread_id: None,
             idle_thread_id: None,
             tick_count: 0,
@@ -82,8 +76,8 @@ impl RRScheduler {
         let idle = self.idle_thread_id.expect("Idle not spawned");
 
         // round-robin over the other threads, idle excluded
-        for offset in 1..MAX_THREADS {
-            let next = (curr + offset) % MAX_THREADS;
+        for offset in 1..crate::config::MAX_THREADS {
+            let next = (curr + offset) % crate::config::MAX_THREADS;
             if next != idle && self.is_ready(next) {
                 return Some(next);
             }
@@ -133,12 +127,11 @@ impl RRScheduler {
         let thread = self.thread_mut(tid);
         thread.state = ThreadState::Running;
 
-        // stack_addr points at the saved r4-r11. the first thread is entered by an exception return, not by PendSV, so skip them and point PSP at
-        // the hardware frame.
-        let psp = thread.context.stack_addr + CALLEE_REGS_SIZE;
+        // SAFETY: thread.context.stack_addr was initialized by build_thread
+        let (psp, exc_return) = unsafe { crate::arch::switch::read_initial_frame(thread.context.stack_addr) };
         let control = thread.get_ctrl();
 
-        (psp, control, EXC_RETURN_THREAD_PSP)
+        (psp, control, exc_return)
     }
 
     pub(crate) fn get_current_thread_stack(&self) -> (usize, usize) {
@@ -166,7 +159,7 @@ impl RRScheduler {
     }
 
     pub(crate) fn systick(&mut self) {
-        self.tick_count = self.tick_count.wrapping_add(SYSTICK_FREQ_MS as usize);
+        self.tick_count = self.tick_count.wrapping_add(crate::config::SYSTICK_FREQ_MS as usize);
 
         // ready all threads that are sleeping but now past their deadline
         for t in self.threads.iter_mut().flatten() {
@@ -183,7 +176,7 @@ impl RRScheduler {
 fn stack_range(slot: usize) -> (usize, usize) {
     // Only the address is taken; no reference to the `static mut` is created.
     let base = unsafe { &raw const THREAD_STACKS[slot].stack } as usize;
-    (base, STACK_SIZE as usize)
+    (base, crate::config::STACK_SIZE as usize)
 }
 
 /// marked and checked in boot_handler to ensure no duplicate init calls
