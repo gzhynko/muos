@@ -34,6 +34,11 @@ pub unsafe extern "C" fn syscall_dispatcher(
             muos_abi::numbers::YIELD_NOW => yield_handler(),
             muos_abi::numbers::SLEEP_MS => sleep_ms_handler(a1),
             muos_abi::numbers::SPAWN_THREAD => spawn_thread_handler(a1, a2, a3),
+            muos_abi::numbers::SPAWN_THREAD_PRIVILEGED => {
+                let control_value = cortex_m::register::control::read().bits();
+                let caller_privileged = crate::arch::control::is_privileged(control_value);
+                spawn_thread_privileged_handler(caller_privileged, a1, a2, a3)
+            },
             muos_abi::numbers::EXIT_THREAD => exit_handler(),
             muos_abi::numbers::GET_TID => get_tid_handler(),
             _ => Err(Error::UnknownSyscall),
@@ -84,19 +89,39 @@ fn sleep_ms_handler(ms: usize) -> Result<usize, Error> {
     Ok(0)
 }
 
-fn spawn_thread_handler(trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
+fn spawn_validate(trampoline: usize) -> Result<(), Error> {
     // validate trampoline's addr and the Thumb bit
     let stext = (&raw const crate::arch::memory::__stext) as usize;
     let etext = (&raw const crate::arch::memory::__etext) as usize;
     // TODO: only works for a single-image setup, so switch to checking against the program's code region when programs are in
     let within_text = (trampoline & !1) >= stext && (trampoline & !1) < etext;
     let thumb_set = trampoline & 1 == 1;
+
     if !within_text || !thumb_set {
-        return Err(Error::InvalidArgs);
+        Err(Error::InvalidArgs)
+    } else {
+        Ok(())
     }
+}
+
+fn spawn_thread_handler(trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
+    spawn_validate(trampoline)?;
 
     let thread_start = ThreadStart {trampoline, r0, r1};
-    scheduler::spawn_thread(thread_start)
+    scheduler::spawn_thread(thread_start, false)
+}
+
+fn spawn_thread_privileged_handler(caller_privileged: bool, trampoline: usize, r0: usize, r1: usize) -> Result<usize, Error> {
+    if !caller_privileged {
+        // make sure our records are accurate
+        scheduler::with_scheduler(|sched| sched.make_current_unprivileged());
+        return Err(Error::NotPermitted);
+    }
+
+    spawn_validate(trampoline)?;
+
+    let thread_start = ThreadStart {trampoline, r0, r1};
+    scheduler::spawn_thread(thread_start, true)
 }
 
 fn exit_handler() -> Result<usize, Error> {

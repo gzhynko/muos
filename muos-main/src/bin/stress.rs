@@ -16,7 +16,7 @@ static RESULTS: [AtomicU32; WORKERS] = [const { AtomicU32::new(0) }; WORKERS];
 
 #[hal::entry]
 fn main() -> ! {
-    boot_with_initial_thread(coordinator);
+    boot_with_initial_thread(coordinator, true);
 }
 
 /// xorshift32; iterated long enough for a worker to be preempted midway

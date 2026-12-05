@@ -66,7 +66,7 @@ static RAM_WORD: AtomicUsize = AtomicUsize::new(0x4770_4770);
 
 #[hal::entry]
 fn main() -> ! {
-  boot_with_initial_thread(coordinator);
+  boot_with_initial_thread(coordinator, true);
 }
 
 // ---- refused calls ----

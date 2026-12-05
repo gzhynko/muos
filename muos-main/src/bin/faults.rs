@@ -98,7 +98,7 @@ static CANARY_BAD: AtomicU32 = AtomicU32::new(0);
 
 #[hal::entry]
 fn main() -> ! {
-  boot_with_initial_thread(coordinator);
+  boot_with_initial_thread(coordinator, true);
 }
 
 // ---- the victim ----

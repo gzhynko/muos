@@ -1,4 +1,5 @@
 use core::arch::naked_asm;
+use crate::scheduler::with_scheduler;
 
 pub(crate) const XPSR_THUMB_BIT: u32 = 1 << 24;
 
@@ -111,7 +112,13 @@ pub unsafe extern "C" fn handle_pend_sv(
 ) -> u32 {
     defmt::trace!("handle_pend_sv");
 
-    let (new_sp, new_stack_base, new_stack_size) = crate::scheduler::switch(prev_sp);
+    let prev_control = cortex_m::register::control::read().bits();
+    let prev_ctrl_privileged = crate::arch::control::is_privileged(prev_control);
+    let (new_sp, new_stack_base, new_stack_size, privileged) = crate::scheduler::switch(prev_sp, prev_ctrl_privileged);
+
+    // set nPRIV bit of CONTROL based on whether thread is privileged
+    let new_control = crate::arch::control::with_privilege(prev_control, privileged);
+    cortex_m::register::control::write(cortex_m::register::control::Control::from_bits(new_control));
 
     // mem protection
     crate::arch::memory::protect_for_thread(new_stack_base, new_stack_size);

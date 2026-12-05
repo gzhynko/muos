@@ -46,23 +46,16 @@ impl Thread {
     pub fn new(
         thread_start: muos_abi::syscall::ThreadStart,
         stack_addr: u32,
+        privileged: bool,
     ) -> Self {
         let regs_start = crate::arch::switch::build_thread(stack_addr, thread_start);
 
         Thread {
             context: ThreadContext { stack_addr: regs_start },
             prio: 0,
-            privileged: false,
+            privileged,
             fp: false,
             state: ThreadState::Ready,
-        }
-    }
-
-    pub fn get_ctrl(&self) -> u32 {
-        if self.privileged {
-            0x2
-        } else {
-            0x3
         }
     }
 }

@@ -32,7 +32,7 @@ pub fn init_clocks(
       .unwrap()
 }
 
-pub fn boot_with_initial_thread(initial_thread: fn()) -> ! {
+pub fn boot_with_initial_thread(initial_thread: fn(), initial_thread_privileged: bool) -> ! {
   let mut pac = pac::Peripherals::take().unwrap();
   let core = cortex_m::peripheral::Peripherals::take().unwrap();
 
@@ -47,6 +47,7 @@ pub fn boot_with_initial_thread(initial_thread: fn()) -> ! {
 
   muos_kernel::boot(
     initial_thread,
+    initial_thread_privileged,
     clocks.system_clock.freq().to_Hz(),
     core.SCB,
     core.SYST,

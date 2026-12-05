@@ -34,7 +34,7 @@ static REPORTS: [Report; THREADS] = [const {
 
 #[hal::entry]
 fn main() -> ! {
-  boot_with_initial_thread(coordinator);
+  boot_with_initial_thread(coordinator, true);
 }
 
 fn thread<const ID: usize>() {

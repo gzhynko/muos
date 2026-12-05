@@ -97,9 +97,26 @@ pub fn spawn_with(f: fn(usize), arg: usize) -> Result<usize, Error> {
     spawn_start(ThreadStart::with_arg(f, arg))
 }
 
+/// Spawn a privileged thread running `f()`. Returns the new thread's id. Returns Error::NotPermitted if the calling thread is unprivileged.
+#[inline(always)]
+pub fn spawn_privileged(f: fn()) -> Result<usize, Error> {
+    spawn_start_privileged(ThreadStart::new(f))
+}
+
+/// Spawn a privileged thread running `f(arg)`. Returns the new thread's id. Returns Error::NotPermitted if the calling thread is unprivileged
+#[inline(always)]
+pub fn spawn_with_privileged(f: fn(usize), arg: usize) -> Result<usize, Error> {
+    spawn_start_privileged(ThreadStart::with_arg(f, arg))
+}
+
 #[inline(always)]
 pub fn spawn_start(start: ThreadStart) -> Result<usize, Error> {
     decode_with_result(syscall3(numbers::SPAWN_THREAD, start.trampoline, start.r0, start.r1))
+}
+
+#[inline(always)]
+pub fn spawn_start_privileged(start: ThreadStart) -> Result<usize, Error> {
+    decode_with_result(syscall3(numbers::SPAWN_THREAD_PRIVILEGED, start.trampoline, start.r0, start.r1))
 }
 
 /// the trampoline for 0-argument threads; thread's function is in r0

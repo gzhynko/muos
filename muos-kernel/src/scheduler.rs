@@ -37,13 +37,13 @@ impl RRScheduler {
         matches!(&self.threads[tid], Some(t) if t.state == ThreadState::Ready)
     }
 
-    fn create(&mut self, thread_start: muos_abi::syscall::ThreadStart) -> Option<usize> {
+    fn create(&mut self, thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Option<usize> {
         let slot = self.threads.iter().position(Option::is_none);
         if let Some(slot) = slot {
             let (stack_base, stack_size) = stack_range(slot);
             let stack_top = (stack_base + stack_size) as u32;
 
-            self.threads[slot] = Some(Thread::new(thread_start, stack_top));
+            self.threads[slot] = Some(Thread::new(thread_start, stack_top, privileged));
             Some(slot)
         } else {
             None
@@ -54,11 +54,11 @@ impl RRScheduler {
         if self.idle_thread_id.is_some() {
             panic!("Idle thread already spawned");
         }
-        self.idle_thread_id = Some(self.create(thread_start).expect("failed to create idle thread - slots full"));
+        self.idle_thread_id = Some(self.create(thread_start, false).expect("failed to create idle thread - slots full"));
     }
 
-    pub(crate) fn spawn(&mut self, thread_start: muos_abi::syscall::ThreadStart) -> Result<usize, muos_abi::syscall::Error> {
-        let slot = self.create(thread_start);
+    pub(crate) fn spawn(&mut self, thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, muos_abi::syscall::Error> {
+        let slot = self.create(thread_start, privileged);
         if let Some(slot) = slot {
             defmt::trace!("spawn: slot: {}", slot);
             if self.current_thread_id.is_none() {
@@ -94,11 +94,19 @@ impl RRScheduler {
     }
 
     /// called from PendSV with the outgoing thread's stack pointer after r4-r11 were pushed; returns the stack pointer to resume from
-    fn switch(&mut self, old_sp: u32) -> u32 {
+    fn switch(&mut self, old_sp: u32, old_ctrl_privileged: bool) -> u32 {
         let curr = self.current();
 
         // save first while the slot still exists
-        self.thread_mut(curr).context.stack_addr = old_sp;
+        {
+            let old_thread_mut = self.thread_mut(curr);
+            old_thread_mut.context.stack_addr = old_sp;
+
+            // e.g. previously privileged thread set its nPRIV bit
+            if old_thread_mut.privileged && !old_ctrl_privileged {
+                old_thread_mut.privileged = false;
+            }
+        }
 
         let Some(next) = self.pick_next() else {
             return old_sp;
@@ -129,7 +137,8 @@ impl RRScheduler {
 
         // SAFETY: thread.context.stack_addr was initialized by build_thread
         let (psp, exc_return) = unsafe { crate::arch::switch::read_initial_frame(thread.context.stack_addr) };
-        let control = thread.get_ctrl();
+        let mut control = crate::arch::control::with_privilege(0, thread.privileged);
+        control = crate::arch::control::with_spsel(control, true); // uses PSP
 
         (psp, control, exc_return)
     }
@@ -140,6 +149,18 @@ impl RRScheduler {
 
     pub(crate) fn get_current_tid(&self) -> usize {
         self.current()
+    }
+
+    pub(crate) fn is_current_thread_privileged(&self) -> bool {
+        let tid = self.current();
+        let thread = self.thread(tid);
+        thread.privileged
+    }
+
+    pub(crate) fn make_current_unprivileged(&mut self) {
+        let tid = self.current();
+        let thread = self.thread_mut(tid);
+        thread.privileged = false;
     }
 
     pub(crate) fn exit_current_thread(&mut self, exit_reason: ExitReason) -> Option<usize> {
@@ -191,25 +212,26 @@ where
     interrupt::free(|cs| f(&mut SCHEDULER.borrow(cs).borrow_mut()))
 }
 
-pub(crate) fn init_scheduler(first_thread_start: muos_abi::syscall::ThreadStart) {
+pub(crate) fn init_scheduler(first_thread_start: muos_abi::syscall::ThreadStart, first_thread_privileged: bool) {
     let idle_thread_start = muos_abi::syscall::ThreadStart::new(idle_thread);
     with_scheduler(|sched| {
         sched.spawn_idle(idle_thread_start);
-        sched.spawn(first_thread_start).expect("failed to spawn first thread");
+        sched.spawn(first_thread_start, first_thread_privileged).expect("failed to spawn first thread");
     });
 }
 
-pub(crate) fn spawn_thread(thread_start: muos_abi::syscall::ThreadStart) -> Result<usize, muos_abi::syscall::Error> {
-    with_scheduler(|sched| sched.spawn(thread_start))
+pub(crate) fn spawn_thread(thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, muos_abi::syscall::Error> {
+    with_scheduler(|sched| sched.spawn(thread_start, privileged))
 }
 
 /// takes the outgoing thread's stack pointer and
-/// returns (stack pointer to resume, its stack base, its stack size).
-pub(crate) fn switch(old_sp: u32) -> (u32, usize, usize) {
+/// returns (stack pointer to resume, its stack base, its stack size, whether thread is privileged).
+pub(crate) fn switch(old_sp: u32, old_ctrl_privileged: bool) -> (u32, usize, usize, bool) {
     with_scheduler(|sched| {
-        let new_sp = sched.switch(old_sp);
+        let new_sp = sched.switch(old_sp, old_ctrl_privileged);
         let (stack_base, stack_size) = sched.get_current_thread_stack();
-        (new_sp, stack_base, stack_size)
+        let privileged = sched.is_current_thread_privileged();
+        (new_sp, stack_base, stack_size, privileged)
     })
 }
 

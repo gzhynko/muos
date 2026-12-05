@@ -11,6 +11,7 @@ use cortex_m::peripheral::scb::SystemHandler;
 
 pub fn boot(
     first_thread: fn(),
+    first_thread_privileged: bool,
     clock_freq: u32,
     mut scb: cortex_m::peripheral::SCB,
     syst: cortex_m::peripheral::SYST,
@@ -30,7 +31,7 @@ pub fn boot(
     crate::arch::tick::setup_systick(clock_freq, syst);
     
     let first_thread = muos_abi::syscall::ThreadStart::new(first_thread);
-    scheduler::init_scheduler(first_thread);
+    scheduler::init_scheduler(first_thread, first_thread_privileged);
 
     arch::fault::enable_faults();
 
