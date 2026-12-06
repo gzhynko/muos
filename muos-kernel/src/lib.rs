@@ -1,11 +1,11 @@
 #![no_std]
 
 pub(crate) mod arch;
-pub mod scheduler;
-mod syscall;
-pub mod thread;
-mod config;
-mod user_slice;
+pub(crate) mod scheduler;
+pub(crate) mod syscall;
+pub(crate) mod thread;
+pub(crate) mod config;
+pub(crate) mod user_slice;
 
 use core::arch::asm;
 use cortex_m::peripheral::scb::SystemHandler;
@@ -16,7 +16,7 @@ pub fn boot(
     clock_freq: u32,
     mut scb: cortex_m::peripheral::SCB,
     syst: cortex_m::peripheral::SYST,
-    mpu: cortex_m::peripheral::MPU,
+    #[allow(unused)] mpu: cortex_m::peripheral::MPU, // consume the mpu instance even if not used here
     mut fpu: cortex_m::peripheral::FPU,
 ) -> ! {
     cortex_m::interrupt::disable();

@@ -1,5 +1,4 @@
 use core::arch::naked_asm;
-use crate::scheduler::with_scheduler;
 
 pub(crate) const XPSR_THUMB_BIT: u32 = 1 << 24;
 
@@ -7,50 +6,50 @@ pub(crate) const XPSR_THUMB_BIT: u32 = 1 << 24;
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ContextFrame {
-    pub r4: u32,
-    pub r5: u32,
-    pub r6: u32,
-    pub r7: u32,
-    pub r8: u32,
-    pub r9: u32,
-    pub r10: u32,
-    pub r11: u32,
-    pub exc_return: u32, // LR
+    pub(crate) r4: u32,
+    pub(crate) r5: u32,
+    pub(crate) r6: u32,
+    pub(crate) r7: u32,
+    pub(crate) r8: u32,
+    pub(crate) r9: u32,
+    pub(crate) r10: u32,
+    pub(crate) r11: u32,
+    pub(crate) exc_return: u32, // LR
 }
 
 /// software-saved FPU register frame pushed/popped by PendSV
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FpuContextFrame {
-    pub s16: u32,
-    pub s17: u32,
-    pub s18: u32,
-    pub s19: u32,
-    pub s20: u32,
-    pub s21: u32,
-    pub s22: u32,
-    pub s23: u32,
-    pub s24: u32,
-    pub s25: u32,
-    pub s26: u32,
-    pub s27: u32,
-    pub s28: u32,
-    pub s29: u32,
-    pub s30: u32,
-    pub s31: u32,
+    pub(crate) s16: u32,
+    pub(crate) s17: u32,
+    pub(crate) s18: u32,
+    pub(crate) s19: u32,
+    pub(crate) s20: u32,
+    pub(crate) s21: u32,
+    pub(crate) s22: u32,
+    pub(crate) s23: u32,
+    pub(crate) s24: u32,
+    pub(crate) s25: u32,
+    pub(crate) s26: u32,
+    pub(crate) s27: u32,
+    pub(crate) s28: u32,
+    pub(crate) s29: u32,
+    pub(crate) s30: u32,
+    pub(crate) s31: u32,
 }
 
 /// hardware-stacked exception frame pushed on exception entry and popped on exc_return
 #[repr(C)]
 pub(crate) struct ExceptionFrame {
-    pub r0: u32,
-    pub r1: u32,
-    pub r2: u32,
-    pub r3: u32,
-    pub r12: u32,
-    pub lr: u32,
-    pub pc: u32,
-    pub xpsr: u32,
+    pub(crate) r0: u32,
+    pub(crate) r1: u32,
+    pub(crate) r2: u32,
+    pub(crate) r3: u32,
+    pub(crate) r12: u32,
+    pub(crate) lr: u32,
+    pub(crate) pc: u32,
+    pub(crate) xpsr: u32,
 }
 
 pub(crate) const CALLEE_REGS_SIZE: u32 = size_of::<ContextFrame>() as u32;
@@ -72,7 +71,7 @@ const STACK_ALIGN_MASK: u32 = !0x7; // 8 byte stack alignment
 
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub extern "C" fn do_setup(
+pub(crate) extern "C" fn do_setup(
     psp:       u32, // r0
     control:   u32, // r1
     exc_return: u32, // r2
@@ -132,28 +131,29 @@ pub(crate) unsafe fn read_initial_frame(stack_addr: u32) -> (u32, u32) {
     (psp, ctx.exc_return)
 }
 
-pub unsafe extern "C" fn handle_pend_sv(
+unsafe extern "C" fn handle_pend_sv(
     prev_sp: u32, // r0
 ) -> u32 {
-    defmt::trace!("handle_pend_sv");
-
     let prev_control = cortex_m::register::control::read().bits();
     let prev_ctrl_privileged = crate::arch::control::is_privileged(prev_control);
     let (new_sp, new_stack_base, new_stack_size, privileged) = crate::scheduler::switch(prev_sp, prev_ctrl_privileged);
 
     // set nPRIV bit of CONTROL based on whether thread is privileged
     let new_control = crate::arch::control::with_privilege(prev_control, privileged);
-    cortex_m::register::control::write(cortex_m::register::control::Control::from_bits(new_control));
+    // SAFETY: new_control configures valid privilege settings, derived from current scheduler state
+    unsafe {
+        cortex_m::register::control::write(cortex_m::register::control::Control::from_bits(new_control));
+    }
 
-    // mem protection
-    crate::arch::memory::protect_for_thread(new_stack_base, new_stack_size);
+    // SAFETY: stack base and size are derived from current scheduler state and are valid memory references
+    unsafe { crate::arch::memory::protect_for_thread(new_stack_base, new_stack_size); }
 
     new_sp
 }
 
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn PendSV() -> ! {
+unsafe extern "C" fn PendSV() -> ! {
     naked_asm!(
     // tell rust we have FP registers available (this is assembled without crate's FPU feature)
     ".fpu fpv5-sp-d16",

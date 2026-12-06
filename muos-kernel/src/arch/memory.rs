@@ -2,12 +2,14 @@ use cortex_m::asm;
 use cortex_m::cmse::AccessType;
 
 const RBAR_AP_PRIV_RO_USER_RO: u32 = 0b11 << 1;   // Flash
-const RBAR_AP_PRIV_RW_USER_NO: u32 = 0b00 << 1;   // SRAM (temp)
+// TODO: will be used when mpu regions are fixed
+// const RBAR_AP_PRIV_RW_USER_NO: u32 = 0b00 << 1;   // SRAM (temp)
 const RBAR_AP_PRIV_RW_USER_RW: u32 = 0b01 << 1;   // Stacks
 const RBAR_XN:                  u32 = 1 << 0;     // eXecute‑Never
 
 const RLAR_ATTRIDX0:            u32 = 0 << 1;
-const RLAR_ATTRIDX1:            u32 = 1 << 1;     // For device memory
+// TODO: will be used when mpu regions are fixed
+// const RLAR_ATTRIDX1:            u32 = 1 << 1;     // For device memory
 const RLAR_ENABLE:              u32 = 1 << 0;
 
 // linker symbols
@@ -32,7 +34,8 @@ unsafe extern "C" {
 const STKOFHFNMIGN_MASK: u32 = 1 << 10;
 
 unsafe fn mpu_program_region(region: u8, base: usize, end: usize, rbar_ap: u32, xn: bool, attr_idx: u32) {
-    let mpu = &*cortex_m::peripheral::MPU::PTR;
+    // SAFETY: kernel boot consumed the MPU and SCB instances
+    let mpu = unsafe { &*cortex_m::peripheral::MPU::PTR };
 
     assert_eq!(base % 32, 0);
     assert_eq!(end % 32, 0);
@@ -59,7 +62,6 @@ unsafe fn mpu_program_region(region: u8, base: usize, end: usize, rbar_ap: u32, 
 pub(crate) unsafe fn mpu_init_static() {
     // SAFETY: kernel boot consumed the MPU and SCB instances
     let mpu = unsafe { &*cortex_m::peripheral::MPU::PTR };
-    let scb = unsafe { &*cortex_m::peripheral::SCB::PTR };
 
     // turn mpu off while we program
     mpu.ctrl.write(0);
@@ -152,6 +154,7 @@ pub(crate) enum UserAccess {
     Readable,
     ReadWritable,
 }
+
 pub(crate) fn user_access(addr: usize, size: usize) -> UserAccess {
     let res = cortex_m::cmse::TestTarget::check_range(addr as *mut u32, size, AccessType::Unprivileged);
     if let Some(res) = res {

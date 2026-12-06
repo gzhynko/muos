@@ -9,18 +9,18 @@ pub(crate) static mut THREAD_STACKS: [ThreadStack; crate::config::MAX_THREADS] =
     [const { ThreadStack { stack: [0; crate::config::STACK_SIZE as usize] } }; crate::config::MAX_THREADS];
 
 #[derive(Copy, Clone, PartialEq)]
-pub enum BlockReason {
+pub(crate) enum BlockReason {
     Sleep(usize),
 }
 
 #[derive(Copy, Clone, PartialEq)]
-pub enum ExitReason {
+pub(crate) enum ExitReason {
     Syscall,
     Fault(crate::arch::fault::FaultSummary),
 }
 
 #[derive(Copy, Clone, PartialEq)]
-pub enum ThreadState {
+pub(crate) enum ThreadState {
     Ready,
     Running,
     Blocked(BlockReason),
@@ -28,21 +28,21 @@ pub enum ThreadState {
 }
 
 #[derive(Copy, Clone)]
-pub struct ThreadContext {
-    pub stack_addr: u32,
+pub(crate) struct ThreadContext {
+    pub(crate) stack_addr: u32,
 }
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct Thread {
-    pub context: ThreadContext,
-    pub prio: u32,
-    pub privileged: bool,
-    pub state: ThreadState,
+pub(crate) struct Thread {
+    pub(crate) context: ThreadContext,
+    pub(crate) prio: u32,
+    pub(crate) privileged: bool,
+    pub(crate) state: ThreadState,
 }
 
 impl Thread {
-    pub fn new(
+    pub(crate) fn new(
         thread_start: muos_abi::syscall::ThreadStart,
         stack_addr: u32,
         privileged: bool,

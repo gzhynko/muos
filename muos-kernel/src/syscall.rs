@@ -9,7 +9,7 @@ pub(crate) const KERNEL_SVC_IMMEDIATE: u8 = 1;
 pub(crate) const SYSCALL_KERNEL_SCHEDULER_BOOT: usize = 200;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn syscall_dispatcher(
+pub(crate) unsafe extern "C" fn syscall_dispatcher(
     lr: usize,
     frame_ptr: usize,
 ) {

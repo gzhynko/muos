@@ -1,11 +1,11 @@
 use core::marker::PhantomData;
 
-pub struct Read;
-pub struct Write;
+pub(crate) struct Read;
+pub(crate) struct Write;
 
 /// validated user memory slice with compile-time access mode A.
 /// valid only within the syscall that created it
-pub struct UserSlice<A> {
+pub(crate) struct UserSlice<A> {
     addr: usize,
     size: usize,
     _access: PhantomData<A>,
@@ -31,18 +31,18 @@ impl<A> core::fmt::Debug for UserSlice<A> {
 
 impl<A> UserSlice<A> {
     #[inline]
-    pub const fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.size
     }
 
     #[inline]
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.size == 0
     }
 
     /// returns a sub-slice without re-running TestTarget; panics if out of bounds
     #[inline]
-    pub fn slice(&self, offset: usize, len: usize) -> Self {
+    pub(crate) fn slice(&self, offset: usize, len: usize) -> Self {
         let end = offset.checked_add(len).expect("overflow");
         assert!(end <= self.size, "out of bounds");
         Self {
@@ -54,7 +54,7 @@ impl<A> UserSlice<A> {
 
     /// divides one UserSlice into two at mid without re-running TestTarget
     #[inline]
-    pub fn split_at(&self, mid: usize) -> (Self, Self) {
+    pub(crate) fn split_at(&self, mid: usize) -> (Self, Self) {
         assert!(mid <= self.size, "out of bounds");
         (
             Self {
@@ -72,7 +72,7 @@ impl<A> UserSlice<A> {
 
     /// return an iterator over non-overlapping chunks of at most chunk_size bytes
     #[inline]
-    pub fn chunks(&self, chunk_size: usize) -> Chunks<A> {
+    pub(crate) fn chunks(&self, chunk_size: usize) -> Chunks<A> {
         assert!(chunk_size > 0, "chunk_size must be nonzero");
         Chunks {
             rem: *self,
@@ -82,7 +82,7 @@ impl<A> UserSlice<A> {
 
     /// copies dst.len() bytes starting at offset from user memory into dst.
     /// panics if offset + dst.len() > self.len()
-    pub fn copy_to_kernel(&self, offset: usize, dst: &mut [u8]) {
+    pub(crate) fn copy_to_kernel(&self, offset: usize, dst: &mut [u8]) {
         let sub = self.slice(offset, dst.len());
         for (i, byte) in dst.iter_mut().enumerate() {
             // SAFETY: sub is within the range validated at construction
@@ -93,7 +93,7 @@ impl<A> UserSlice<A> {
 
 impl UserSlice<Read> {
     /// validates unprivileged read access against the MPU config
-    pub fn new(addr: usize, size: usize) -> Option<Self> {
+    pub(crate) fn new(addr: usize, size: usize) -> Option<Self> {
         if size == 0 {
             return Some(Self {
                 addr,
@@ -120,7 +120,7 @@ impl UserSlice<Read> {
 
 impl UserSlice<Write> {
     /// validates unprivileged read+write access against the MPU config
-    pub fn new(addr: usize, size: usize) -> Option<Self> {
+    pub(crate) fn new(addr: usize, size: usize) -> Option<Self> {
         if size == 0 {
             return Some(Self {
                 addr,
@@ -143,7 +143,7 @@ impl UserSlice<Write> {
 
     /// downgrades a writable user buffer into a readable UserSlice without re-running TestTarget
     #[inline]
-    pub const fn as_read(&self) -> UserSlice<Read> {
+    pub(crate) const fn as_read(&self) -> UserSlice<Read> {
         UserSlice {
             addr: self.addr,
             size: self.size,
@@ -153,7 +153,7 @@ impl UserSlice<Write> {
 
     /// copies src.len() bytes from src into user memory starting at offset.
     /// panics if offset + src.len() > self.len()
-    pub fn copy_from_kernel(&self, offset: usize, src: &[u8]) {
+    pub(crate) fn copy_from_kernel(&self, offset: usize, src: &[u8]) {
         let sub = self.slice(offset, src.len());
         for (i, &byte) in src.iter().enumerate() {
             // SAFETY: sub is within the range validated at construction
@@ -162,7 +162,7 @@ impl UserSlice<Write> {
     }
 }
 
-pub struct Chunks<A> {
+pub(crate) struct Chunks<A> {
     rem: UserSlice<A>,
     chunk_size: usize,
 }

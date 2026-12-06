@@ -4,7 +4,7 @@ use core::arch::naked_asm;
 /// Naked SVC entrypoint.  Reads the mailbox and jumps to `syscall_dispatcher`.
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SVCall() -> ! {
+unsafe extern "C" fn SVCall() -> ! {
     naked_asm!(
     "mov r0, LR", // save LR to R0 (first arg)
     "tst LR, #4", // test bit 2 of EXC_RETURN (in LR)
