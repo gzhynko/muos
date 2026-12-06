@@ -13,15 +13,16 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use cortex_m::register::control;
-use muos_abi::syscall::{
-  decode_with_result, sleep_ms, spawn, spawn_privileged, spawn_with, spawn_with_privileged, yield_now, Error,
-};
+use muos_abi::error::{decode_with_result, encode_result, Error};
+use muos_abi::syscall::{sleep_ms, spawn, spawn_privileged, spawn_with, spawn_with_privileged, yield_now};
 use muos_main::boot_with_initial_thread;
 use muos_main::harness::{finish, Shown};
 use rp235x_hal as hal;
 
 const PRIVILEGED: usize = 0;
 const UNPRIVILEGED: usize = 1;
+/// The child's CONTROL said privileged, but its CPUID read gave nothing.
+const PRIVILEGED_BUT_NO_CPUID: usize = 2;
 
 /// How long a thread gets to exit after it has reported.
 const SETTLE_MS: u32 = 50;
@@ -78,14 +79,6 @@ fn drop_privilege() {
   // SAFETY: only sets nPRIV; the rest of CONTROL is written back unchanged.
   unsafe { control::write(control::Control::from_bits(control::read().bits() | 1)) };
   cortex_m::asm::isb();
-}
-
-/// Kernel-style encoding, so a report slot can carry a Result.
-fn encode(result: Result<usize, Error>) -> usize {
-  match result {
-    Ok(value) => value,
-    Err(error) => (error as usize).wrapping_neg(),
-  }
 }
 
 fn noop() {}
@@ -194,7 +187,7 @@ fn dropped_stays_dropped() -> Outcome {
 }
 
 fn ask_for_privileged() {
-  REPORTS[0].store(encode(spawn_privileged(noop)), Ordering::Release);
+  REPORTS[0].store(encode_result(spawn_privileged(noop)), Ordering::Release);
 }
 
 fn unprivileged_asks() -> Outcome {
@@ -202,7 +195,7 @@ fn unprivileged_asks() -> Outcome {
   if let Some(failed) = spawned(spawn(ask_for_privileged)) {
     return failed;
   }
-  Outcome { expected: Err(Error::NotPermitted), got: decode_with_result(wait_for(0)) }
+  Outcome { expected: Err(Error::NOT_PERMITTED), got: decode_with_result(wait_for(0)) }
 }
 
 /// Reports its nPRIV. When privileged it also reads CPUID, which faults (and
@@ -224,11 +217,11 @@ fn privileged_child() -> Outcome {
   }
   let seen = wait_for(0);
   let got = if seen == PRIVILEGED && CPUID_SEEN.load(Ordering::Acquire) == 0 {
-    Err(Error::UnknownError) // claimed privileged but read nothing from CPUID
+    PRIVILEGED_BUT_NO_CPUID
   } else {
-    Ok(seen)
+    seen
   };
-  Outcome { expected: Ok(PRIVILEGED), got }
+  Outcome { expected: Ok(PRIVILEGED), got: Ok(got) }
 }
 
 fn plain_child() -> Outcome {
@@ -243,7 +236,7 @@ fn plain_child() -> Outcome {
 /// privileged when the call arrives. Only the live CONTROL bit is right.
 fn drop_then_ask_thread() {
   drop_privilege();
-  REPORTS[0].store(encode(spawn_privileged(noop)), Ordering::Release);
+  REPORTS[0].store(encode_result(spawn_privileged(noop)), Ordering::Release);
 }
 
 fn drop_then_ask() -> Outcome {
@@ -251,7 +244,7 @@ fn drop_then_ask() -> Outcome {
   if let Some(failed) = spawned(spawn_privileged(drop_then_ask_thread)) {
     return failed;
   }
-  Outcome { expected: Err(Error::NotPermitted), got: decode_with_result(wait_for(0)) }
+  Outcome { expected: Err(Error::NOT_PERMITTED), got: decode_with_result(wait_for(0)) }
 }
 
 // ---- the coordinator ----

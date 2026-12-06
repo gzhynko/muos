@@ -1,7 +1,7 @@
 use core::cell::RefCell;
 use core::sync::atomic::AtomicBool;
 use cortex_m::interrupt::{self, Mutex};
-
+use muos_abi::error::Error;
 use crate::thread::{BlockReason, ExitReason, Thread, ThreadState, THREAD_STACKS};
 
 pub(crate) struct RRScheduler {
@@ -57,7 +57,7 @@ impl RRScheduler {
         self.idle_thread_id = Some(self.create(thread_start, false).expect("failed to create idle thread - slots full"));
     }
 
-    pub(crate) fn spawn(&mut self, thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, muos_abi::syscall::Error> {
+    pub(crate) fn spawn(&mut self, thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, Error> {
         let slot = self.create(thread_start, privileged);
         if let Some(slot) = slot {
             defmt::trace!("spawn: slot: {}", slot);
@@ -67,7 +67,7 @@ impl RRScheduler {
 
             Ok(slot)
         } else {
-            Err(muos_abi::syscall::Error::NoFreeSlots)
+            Err(Error::TEMPORARILY_UNAVAILABLE)
         }
     }
 
@@ -220,7 +220,7 @@ pub(crate) fn init_scheduler(first_thread_start: muos_abi::syscall::ThreadStart,
     });
 }
 
-pub(crate) fn spawn_thread(thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, muos_abi::syscall::Error> {
+pub(crate) fn spawn_thread(thread_start: muos_abi::syscall::ThreadStart, privileged: bool) -> Result<usize, Error> {
     with_scheduler(|sched| sched.spawn(thread_start, privileged))
 }
 

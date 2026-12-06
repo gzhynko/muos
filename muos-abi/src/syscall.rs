@@ -1,37 +1,8 @@
 use core::arch::asm;
+use crate::error::{decode_with_result, Error};
 use crate::numbers;
 
 pub const USER_SVC_IMMEDIATE: u8 = 0;
-
-#[repr(usize)]
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub enum Error {
-    UnknownError = 1,
-    UnknownSyscall = 2,
-    InvalidArgs = 3,
-    NoFreeSlots = 4,
-    NotPermitted = 5,
-}
-
-impl From<usize> for Error {
-    fn from(code: usize) -> Self {
-        match code {
-            2 => Error::UnknownSyscall,
-            3 => Error::InvalidArgs,
-            4 => Error::NoFreeSlots,
-            5 => Error::NotPermitted,
-            _ => Error::UnknownError,
-        }
-    }
-}
-
-pub fn decode_with_result(result: usize) -> Result<usize, Error> {
-    if result > usize::MAX - 4095 {
-        Err(result.wrapping_neg().into())
-    } else {
-        Ok(result)
-    }
-}
 
 #[inline(always)]
 pub fn yield_now() {

@@ -6,7 +6,7 @@
 
 use core::arch::asm;
 
-use muos_abi::syscall::Error;
+use muos_abi::error::Error;
 
 /// How long the soak tests (regtest, fpregtest, stress) run before passing.
 /// Set at build time: `MUOS_SOAK_SECS=600 cargo test --release`. 0 runs forever.
@@ -46,7 +46,7 @@ pub fn finish(passed: bool) -> ! {
   }
 }
 
-/// Formats a syscall result for test logs: `Ok(0x2a)` or `Err(NotPermitted)`.
+/// Formats a syscall result for test logs: `Ok(0x2a)` or `Err(NOT_PERMITTED)`.
 pub struct Shown(pub Result<usize, Error>);
 
 impl defmt::Format for Shown {
@@ -54,18 +54,8 @@ impl defmt::Format for Shown {
     match self.0 {
       Ok(usize::MAX) => defmt::write!(f, "no report (thread faulted or hung)"),
       Ok(value) => defmt::write!(f, "Ok({=usize:#x})", value),
-      Err(error) => defmt::write!(f, "Err({=str})", error_name(error)),
+      Err(error) => defmt::write!(f, "Err({=str})", error.as_str()),
     }
-  }
-}
-
-pub fn error_name(error: Error) -> &'static str {
-  match error {
-    Error::UnknownError => "UnknownError",
-    Error::UnknownSyscall => "UnknownSyscall",
-    Error::InvalidArgs => "InvalidArgs",
-    Error::NoFreeSlots => "NoFreeSlots",
-    Error::NotPermitted => "NotPermitted",
   }
 }
 

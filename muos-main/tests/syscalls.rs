@@ -13,9 +13,8 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use muos_abi::numbers;
-use muos_abi::syscall::{
-  decode_with_result, exit_thread, get_tid, sleep_ms, spawn, spawn_start, spawn_with, syscall0, Error, ThreadStart,
-};
+use muos_abi::error::{decode_with_result, Error};
+use muos_abi::syscall::{exit_thread, get_tid, sleep_ms, spawn, spawn_start, spawn_with, syscall0, ThreadStart};
 use muos_main::boot_with_initial_thread;
 use muos_main::harness::{finish, Shown};
 use rp235x_hal as hal;
@@ -87,35 +86,35 @@ fn syscall0_imm<const IMM: u8>(mut id_or_return: usize) -> usize {
 
 fn boot_from_thread() -> Outcome {
   Outcome {
-    expected: Err(Error::NotPermitted),
+    expected: Err(Error::NOT_PERMITTED),
     got: decode_with_result(syscall0_imm::<KERNEL_SVC_IMMEDIATE>(KERNEL_BOOT)),
   }
 }
 
 fn unknown_kernel_number() -> Outcome {
   Outcome {
-    expected: Err(Error::UnknownSyscall),
+    expected: Err(Error::NOT_IMPLEMENTED),
     got: decode_with_result(syscall0_imm::<KERNEL_SVC_IMMEDIATE>(KERNEL_BOOT + 1)),
   }
 }
 
 fn unknown_immediate() -> Outcome {
   Outcome {
-    expected: Err(Error::UnknownSyscall),
+    expected: Err(Error::NOT_IMPLEMENTED),
     got: decode_with_result(syscall0_imm::<7>(numbers::GET_TID)),
   }
 }
 
 fn reserved_number() -> Outcome {
   Outcome {
-    expected: Err(Error::UnknownSyscall),
+    expected: Err(Error::NOT_IMPLEMENTED),
     got: decode_with_result(syscall0(0)),
   }
 }
 
 fn unknown_user_number() -> Outcome {
   Outcome {
-    expected: Err(Error::UnknownSyscall),
+    expected: Err(Error::NOT_IMPLEMENTED),
     got: decode_with_result(syscall0(99)),
   }
 }
@@ -130,20 +129,20 @@ fn spawn_at(trampoline: usize) -> Result<usize, Error> {
 
 fn spawn_without_thumb_bit() -> Outcome {
   let target = (never_started as extern "C" fn(usize) -> ! as usize) & !1;
-  Outcome { expected: Err(Error::InvalidArgs), got: spawn_at(target) }
+  Outcome { expected: Err(Error::INVALID_ARGUMENTS), got: spawn_at(target) }
 }
 
 fn spawn_from_sram() -> Outcome {
   let target = (&RAM_WORD as *const AtomicUsize as usize) | 1;
-  Outcome { expected: Err(Error::InvalidArgs), got: spawn_at(target) }
+  Outcome { expected: Err(Error::INVALID_ARGUMENTS), got: spawn_at(target) }
 }
 
 fn spawn_from_vector_table() -> Outcome {
-  Outcome { expected: Err(Error::InvalidArgs), got: spawn_at(0x1000_0000 | 1) }
+  Outcome { expected: Err(Error::INVALID_ARGUMENTS), got: spawn_at(0x1000_0000 | 1) }
 }
 
 fn spawn_null() -> Outcome {
-  Outcome { expected: Err(Error::InvalidArgs), got: spawn_at(1) }
+  Outcome { expected: Err(Error::INVALID_ARGUMENTS), got: spawn_at(1) }
 }
 
 // ---- passed along ----
@@ -192,7 +191,7 @@ fn slots_full() -> Outcome {
   let outcome = if filled < FREE_SLOTS {
     Outcome { expected: Ok(FREE_SLOTS), got: Ok(filled) }
   } else {
-    Outcome { expected: Err(Error::NoFreeSlots), got: spawn(park) }
+    Outcome { expected: Err(Error::TEMPORARILY_UNAVAILABLE), got: spawn(park) }
   };
   sleep_ms(PARK_MS + SETTLE_MS).expect("failed to sleep");
   outcome

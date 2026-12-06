@@ -1,5 +1,6 @@
 use core::sync::atomic::Ordering;
-use muos_abi::syscall::{Error, ThreadStart};
+use muos_abi::error::Error;
+use muos_abi::syscall::{ThreadStart};
 use crate::{scheduler};
 use crate::thread::{ExitReason};
 
@@ -28,7 +29,7 @@ pub unsafe extern "C" fn syscall_dispatcher(
     let result: Result<usize, Error> = match svc_imm {
         KERNEL_SVC_IMMEDIATE => match id {
             SYSCALL_KERNEL_SCHEDULER_BOOT => Err(boot_handler(lr)),
-            _ => Err(Error::UnknownSyscall),
+            _ => Err(Error::NOT_IMPLEMENTED),
         },
         muos_abi::syscall::USER_SVC_IMMEDIATE => match id {
             muos_abi::numbers::YIELD_NOW => yield_handler(),
@@ -41,12 +42,12 @@ pub unsafe extern "C" fn syscall_dispatcher(
             },
             muos_abi::numbers::EXIT_THREAD => exit_handler(),
             muos_abi::numbers::GET_TID => get_tid_handler(),
-            _ => Err(Error::UnknownSyscall),
+            _ => Err(Error::NOT_IMPLEMENTED),
         },
-        _ => Err(Error::UnknownSyscall),
+        _ => Err(Error::NOT_IMPLEMENTED),
     };
 
-    let encoded = result.unwrap_or_else(|e| (e as usize).wrapping_neg());
+    let encoded = muos_abi::error::encode_result(result);
     frame.r0 = encoded as u32;
 }
 
@@ -54,7 +55,7 @@ fn boot_handler(lr: usize) -> Error {
     defmt::trace!("boot handler");
     let exc_return = crate::arch::exception::ExcReturn(lr as u32);
     if exc_return.uses_psp() || scheduler::SCHEDULER_BOOTED.load(Ordering::Acquire) { // uses PSP == called from user mode
-        return Error::NotPermitted;
+        return Error::NOT_PERMITTED;
     }
 
     // flag as booted
@@ -98,7 +99,7 @@ fn spawn_validate(trampoline: usize) -> Result<(), Error> {
     let thumb_set = trampoline & 1 == 1;
 
     if !within_text || !thumb_set {
-        Err(Error::InvalidArgs)
+        Err(Error::INVALID_ARGUMENTS)
     } else {
         Ok(())
     }
@@ -115,7 +116,7 @@ fn spawn_thread_privileged_handler(caller_privileged: bool, trampoline: usize, r
     if !caller_privileged {
         // make sure our records are accurate
         scheduler::with_scheduler(|sched| sched.make_current_unprivileged());
-        return Err(Error::NotPermitted);
+        return Err(Error::NOT_PERMITTED);
     }
 
     spawn_validate(trampoline)?;
