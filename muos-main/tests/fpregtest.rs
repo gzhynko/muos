@@ -28,7 +28,7 @@ use rp235x_hal as hal;
 const CHECK_PERIOD_MS: u32 = 10;
 const CHECKS_PER_REPORT: u32 = 100;
 
-const THREADS: usize = 2; // = 4 slots - idle - coordinator
+const THREADS: usize = 2;
 const NAMES: [char; THREADS] = ['A', 'B'];
 
 /// Value of r0 in each thread's core pattern; r4-r11 add 0x01010101 per register.

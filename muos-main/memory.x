@@ -17,9 +17,21 @@ MEMORY {
     * of access times.
     * Example: Separate stacks for core0 and core1.
     */
-  /* --- dedicate SRAM4 (8 kB) for OS thread stacks --- */
-  THREAD_STACKS : ORIGIN = 0x20080000, LENGTH = 8K    /* uses the SRAM4 bank */
+  SRAM8 : ORIGIN = 0x20080000, LENGTH = 4K
+  SRAM9 : ORIGIN = 0x20081000, LENGTH = 4K
 }
+
+_muos_flash_base = ORIGIN(FLASH);
+_muos_flash_size = LENGTH(FLASH);
+_muos_flash_end = ORIGIN(FLASH) + LENGTH(FLASH);
+
+_muos_sram_base = ORIGIN(RAM);
+_muos_sram_size = LENGTH(RAM);
+_muos_sram_end = ORIGIN(RAM) + LENGTH(RAM);
+
+_stack_start = ORIGIN(SRAM9) + LENGTH(SRAM9);
+_stack_end = ORIGIN(SRAM9);
+ASSERT(_stack_start >= _stack_end, "Error: _stack_start is less than _stack_end");
 
 SECTIONS {
   /* ### Boot ROM info
@@ -33,19 +45,21 @@ SECTIONS {
     KEEP(*(.start_block));
     KEEP(*(.boot_info));
   } > FLASH
-
-  .uninit.stacks (NOLOAD) : ALIGN(8)
-  {
-    /* keep 8‑byte alignment for PSP requirements */
-    _thread_stacks_start = .;
-    *(.uninit.stacks .uninit.stacks.*);
-    . = ALIGN(8);
-    _thread_stacks_end = .;
-  } > THREAD_STACKS
 } INSERT AFTER .vector_table;
 
 /* move .text to start /after/ the boot info */
 _stext = ADDR(.start_block) + SIZEOF(.start_block);
+
+SECTIONS {
+  .app_data :
+  {
+    . = ALIGN(32);
+    _muos_sapp_data = .;
+    *(.app_data .app_data.*);
+    . = ALIGN(32); /* 32-byte align the end (VMA) of this section */
+    _muos_eapp_data = .;
+  } > RAM AT>FLASH
+} INSERT AFTER .data;
 
 SECTIONS {
   /* ### Picotool 'Binary Info' Entries
@@ -76,8 +90,21 @@ SECTIONS {
     __end_block_addr = .;
     KEEP(*(.end_block));
   } > FLASH
-
 } INSERT AFTER .uninit;
+
+SECTIONS {
+  .stacks (NOLOAD) : ALIGN(32)
+  {
+    _muos_sstacks = .;
+    KEEP(*(.stacks .stacks.*));
+    . = ALIGN(32);
+    _muos_estacks = .;
+    _muos_free_start = .;
+  } > RAM
+} INSERT AFTER .uninit;
+
+/* check that stacks + preceding RAM sections didn't overflow the 512K RAM bank */
+ASSERT(_muos_free_start <= ORIGIN(RAM) + LENGTH(RAM), "Error: RAM overflowed by .stacks section");
 
 PROVIDE(start_to_end = __end_block_addr - __start_block_addr);
 PROVIDE(end_to_start = __start_block_addr - __end_block_addr);

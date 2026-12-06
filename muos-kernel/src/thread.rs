@@ -1,10 +1,10 @@
-#[repr(align(8))]
+#[repr(align(32))]
 pub(crate) struct ThreadStack {
     pub(crate) stack: [u8; crate::config::STACK_SIZE as usize],
 }
 
 // Statically allocate the task stacks.
-#[unsafe(link_section = ".uninit.stacks")]
+#[unsafe(link_section = ".stacks")]
 pub(crate) static mut THREAD_STACKS: [ThreadStack; crate::config::MAX_THREADS] =
     [const { ThreadStack { stack: [0; crate::config::STACK_SIZE as usize] } }; crate::config::MAX_THREADS];
 
