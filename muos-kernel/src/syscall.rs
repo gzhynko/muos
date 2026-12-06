@@ -1,7 +1,7 @@
 use core::sync::atomic::Ordering;
 use muos_abi::error::Error;
 use muos_abi::syscall::{ThreadStart};
-use crate::{scheduler};
+use crate::{scheduler, user_slice};
 use crate::thread::{ExitReason};
 
 pub(crate) const KERNEL_SVC_IMMEDIATE: u8 = 1;
@@ -42,6 +42,7 @@ pub unsafe extern "C" fn syscall_dispatcher(
             },
             muos_abi::numbers::EXIT_THREAD => exit_handler(),
             muos_abi::numbers::GET_TID => get_tid_handler(),
+            muos_abi::numbers::DEBUG_WRITE => debug_write_handler(a1, a2),
             _ => Err(Error::NOT_IMPLEMENTED),
         },
         _ => Err(Error::NOT_IMPLEMENTED),
@@ -52,7 +53,6 @@ pub unsafe extern "C" fn syscall_dispatcher(
 }
 
 fn boot_handler(lr: usize) -> Error {
-    defmt::trace!("boot handler");
     let exc_return = crate::arch::exception::ExcReturn(lr as u32);
     if exc_return.uses_psp() || scheduler::SCHEDULER_BOOTED.load(Ordering::Acquire) { // uses PSP == called from user mode
         return Error::NOT_PERMITTED;
@@ -78,13 +78,11 @@ fn boot_handler(lr: usize) -> Error {
 }
 
 fn yield_handler() -> Result<usize, Error> {
-    defmt::trace!("yield handler");
     cortex_m::peripheral::SCB::set_pendsv();
     Ok(0)
 }
 
 fn sleep_ms_handler(ms: usize) -> Result<usize, Error> {
-    defmt::trace!("sleep_ms handler: {}", ms);
     scheduler::with_scheduler(|sched| sched.syscall_sleep_ms(ms));
     cortex_m::peripheral::SCB::set_pendsv();
     Ok(0)
@@ -126,13 +124,31 @@ fn spawn_thread_privileged_handler(caller_privileged: bool, trampoline: usize, r
 }
 
 fn exit_handler() -> Result<usize, Error> {
-    defmt::trace!("exit handler");
     scheduler::with_scheduler(|sched| sched.exit_current_thread(ExitReason::Syscall));
     cortex_m::peripheral::SCB::set_pendsv();
     Ok(0)
 }
 
 fn get_tid_handler() -> Result<usize, Error> {
-    defmt::trace!("get tid handler");
     Ok(scheduler::with_scheduler(|sched| sched.get_current_tid()))
+}
+
+fn debug_write_handler(addr: usize, len: usize) -> Result<usize, Error> {
+    let clamped_len = len.min(crate::config::DEBUG_WRITE_PER_CALL_LIMIT);
+
+    let user_buf = user_slice::UserSlice::<user_slice::Read>::new(addr, clamped_len)
+        .ok_or(Error::BAD_ADDRESS)?;
+
+    let mut scratch = [0u8; crate::config::DEBUG_WRITE_CHUNK_SIZE];
+    let mut written = 0;
+
+    for chunk in user_buf.chunks(crate::config::DEBUG_WRITE_CHUNK_SIZE) {
+        let dst = &mut scratch[..chunk.len()];
+        chunk.copy_to_kernel(0, dst);
+
+        defmt::debug!("{=[u8]:a}", dst);
+        written += dst.len();
+    }
+
+    Ok(written)
 }

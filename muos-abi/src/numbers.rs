@@ -7,3 +7,4 @@ pub const SPAWN_THREAD_PRIVILEGED: usize = 3;
 pub const SLEEP_MS: usize = 4;
 pub const EXIT_THREAD: usize = 5;
 pub const GET_TID: usize = 6;
+pub const DEBUG_WRITE: usize = 7;

@@ -1,4 +1,5 @@
 use cortex_m::asm;
+use cortex_m::cmse::AccessType;
 
 const RBAR_AP_PRIV_RO_USER_RO: u32 = 0b11 << 1;   // Flash
 const RBAR_AP_PRIV_RW_USER_NO: u32 = 0b00 << 1;   // SRAM (temp)
@@ -143,4 +144,25 @@ pub(crate) fn setup_msplim(scb: &cortex_m::peripheral::SCB) {
 pub(crate) unsafe fn protect_for_thread(stack_addr: usize, stack_size: usize) {
     cortex_m::register::psplim::write(stack_addr as u32 + crate::arch::switch::PSPLIM_BUFFER); // set PSPLIM to the incoming thread's stack base, with a buffer for PendSV's register save
     mpu_program_thread(stack_addr, stack_size);
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum UserAccess {
+    NoAccess,
+    Readable,
+    ReadWritable,
+}
+pub(crate) fn user_access(addr: usize, size: usize) -> UserAccess {
+    let res = cortex_m::cmse::TestTarget::check_range(addr as *mut u32, size, AccessType::Unprivileged);
+    if let Some(res) = res {
+        if res.read_and_writable() {
+            UserAccess::ReadWritable
+        } else if res.readable() {
+            UserAccess::Readable
+        } else {
+            UserAccess::NoAccess
+        }
+    } else {
+        UserAccess::NoAccess
+    }
 }

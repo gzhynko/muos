@@ -5,6 +5,7 @@ pub mod scheduler;
 mod syscall;
 pub mod thread;
 mod config;
+mod user_slice;
 
 use core::arch::asm;
 use cortex_m::peripheral::scb::SystemHandler;
