@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "muos-main", "muos-abi",
     "muos-kernel"
-]
+, "muos-log"]
 default-members = ["muos-main"]
 
 [profile.release]

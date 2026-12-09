@@ -526,6 +526,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "muos-log"
+version = "0.1.0"
+
+[[package]]
 name = "muos-main"
 version = "0.1.0"
 dependencies = [
